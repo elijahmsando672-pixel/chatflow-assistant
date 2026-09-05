@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chatflow Assistant — Dashboard</title>
+    <link rel="stylesheet" href="/static/css/main.css" />
+    <link rel="stylesheet" href="/static/css/dashboard.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand"><span class="logo">CF</span> Chatflow Assistant</div>
+        <nav class="nav">
+          <a href="#dashboard" data-section="dashboard" class="nav-link active">Dashboard</a>
+          <a href="#conversations" data-section="conversations" class="nav-link">Conversations</a>
+          <a href="#history" data-section="history" class="nav-link">History</a>
+          <a href="#settings" data-section="settings" class="nav-link">Settings</a>
+        </nav>
+        <div class="safety-note">
+          Autotype is a general keyboard helper. Chatflow never sends messages and never
+          interacts with any specific service.
+        </div>
+      </aside>
+
+      <main class="main">
+        <!-- ============ DASHBOARD SECTION ============ -->
+        <section id="section-dashboard" class="page">
+          <div class="page-head">
+            <div>
+              <h1>Dashboard</h1>
+              <div class="subtitle">Draft replies with AI, review, and type with consent.</div>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat"><div class="stat-value" id="stat-conv">0</div><div class="stat-label">Saved conversations</div></div>
+            <div class="stat"><div class="stat-value" id="stat-sugg">0</div><div class="stat-label">Suggestions generated</div></div>
+            <div class="stat"><div class="stat-value" id="stat-sim">0</div><div class="stat-label">Similarity warnings</div></div>
+          </div>
+
+          <div class="card">
+            <div class="context-label">
+              <span>Conversation Context</span>
+            </div>
+            <textarea
+              id="context-input"
+              class="context-editor"
+              placeholder="Paste recent conversation here, e.g.&#10;&#10;Customer:&#10;How was your weekend?&#10;&#10;Operator:&#10;It was pretty good. I mostly relaxed.&#10;&#10;Customer:&#10;Nice 😂 What did you do?"
+            ></textarea>
+
+            <div class="tone-row">
+              <label for="tone-select">Tone:</label>
+              <select id="tone-select">
+                <option>Friendly</option>
+                <option>Casual</option>
+                <option>Professional</option>
+                <option>Warm</option>
+                <option>Short</option>
+                <option>Conversational</option>
+              </select>
+              <button id="btn-generate" class="primary">Generate Replies</button>
+              <span id="generate-status" class="muted"></span>
+            </div>
+          </div>
+
+          <div id="suggestions-section" class="hidden">
+            <h2>AI SUGGESTIONS</h2>
+            <p class="muted" id="suggestions-note"></p>
+            <div id="suggestion-list" class="suggestion-list"></div>
+            <div class="wrap-buttons">
+              <button id="btn-save-conversation">💾 Save Conversation</button>
+              <button id="btn-clear">Clear</button>
+            </div>
+          </div>
+
+          <div class="human-review-banner">
+            <span>⚠ HUMAN REVIEW REQUIRED</span>
+            <span class="fine">
+              AI suggestions must be reviewed before sending. You are responsible for
+              reviewing and manually sending this message. The application never sends
+              messages automatically.
+            </span>
+          </div>
+        </section>
+
+        <!-- ============ CONVERSATIONS SECTION ============ -->
+        <section id="section-conversations" class="page hidden">
+          <div class="page-head">
+            <div>
+              <h1>Conversations</h1>
+              <div class="subtitle">Saved locally on this machine. No account data is ever stored.</div>
+            </div>
+          </div>
+          <div id="conv-list" class="conv-list"></div>
+        </section>
+
+        <!-- ============ HISTORY SECTION ============ -->
+        <section id="section-history" class="page hidden">
+          <div class="page-head">
+            <div>
+              <h1>History</h1>
+              <div class="subtitle">Previously saved replies and suggestions.</div>
+            </div>
+            <button id="btn-refresh-history" class="primary">Refresh</button>
+          </div>
+          <div id="history-list" class="conv-list"></div>
+        </section>
+
+        <!-- ============ SETTINGS SECTION ============ -->
+        <section id="section-settings" class="page hidden">
+          <div class="page-head">
+            <div>
+              <h1>Settings</h1>
+              <div class="subtitle">Preferences are stored locally only.</div>
+            </div>
+          </div>
+          <form id="settings-form" class="settings-form">
+            <div class="field">
+              <label for="set-tone">Default tone</label>
+              <select id="set-tone">
+                <option>Friendly</option>
+                <option>Casual</option>
+                <option>Professional</option>
+                <option>Warm</option>
+                <option>Short</option>
+                <option>Conversational</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="set-model">AI model</label>
+              <input type="text" id="set-model" placeholder="gpt-4o-mini" />
+              <span class="hint">Matches OPENAI_MODEL in your .env.</span>
+            </div>
+            <div class="field">
+              <label for="set-interval">Typing interval (seconds)</label>
+              <input type="number" id="set-interval" min="0" max="5" step="0.005" />
+              <span class="hint">Delay between characters when autotyping.</span>
+            </div>
+            <div class="field">
+              <label for="set-countdown">Countdown (seconds)</label>
+              <input type="number" id="set-countdown" min="1" max="30" step="1" />
+              <span class="hint">Time to focus the target text field before typing starts.</span>
+            </div>
+            <div class="field checkbox">
+              <input type="checkbox" id="set-autotype" />
+              <div>
+                <label for="set-autotype">Enable autotype</label>
+                <div class="hint">You must explicitly enable this before "Type Into Chat" will work.</div>
+              </div>
+            </div>
+            <div class="field">
+              <label for="set-theme">Theme</label>
+              <select id="set-theme">
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </div>
+            <div class="wrap-buttons">
+              <button type="submit" class="primary">Save Settings</button>
+            </div>
+          </form>
+        </section>
+      </main>
+    </div>
+
+    <!-- ============ AUTOTYPE MODAL ============ -->
+    <div id="autotype-modal" class="modal-backdrop hidden">
+      <div class="modal">
+        <h2 id="at-title">Prepare to type</h2>
+        <p class="muted" id="at-subtitle">Click into the desired text field before typing starts.</p>
+        <div id="at-countdown" class="countdown-number">5</div>
+        <div id="at-dots" class="countdown-dots">● ● ●</div>
+        <div class="countdown-dots" id="at-status"></div>
+        <div class="wrap-buttons" style="justify-content: center">
+          <button id="at-cancel" class="danger">✕ Cancel</button>
+        </div>
+        <div class="muted" style="text-align: center; font-size: 12px; margin-top: 10px">
+          Press <strong>ESC</strong> at any time to stop. Chatflow never presses Enter and never sends.
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-wrap" class="toast-wrap"></div>
+
+    <script src="/static/js/app.js"></script>
+    <script src="/static/js/chat.js"></script>
+    <script src="/static/js/history.js"></script>
+    <script src="/static/js/autotype.js"></script>
+  </body>
+</html>

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chatflow Assistant</title>
+    <link rel="stylesheet" href="/static/css/main.css" />
+    <link rel="stylesheet" href="/static/css/dashboard.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <div class="brand"><span class="logo">CF</span> Chatflow Assistant</div>
+        <nav>
+          <a href="/dashboard">Dashboard</a>
+          <a href="/dashboard#conversations">Conversations</a>
+          <a href="/dashboard#history">History</a>
+          <a href="/dashboard#settings">Settings</a>
+        </nav>
+      </aside>
+      <main class="main">
+        <div class="page-head">
+          <div>
+            <h1>Human-in-the-loop AI reply assistant</h1>
+            <div class="subtitle">Generate, review, then write with consent.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2 style="margin-top: 0">Get started</h2>
+          <p>
+            Chatflow Assistant reads conversation context you provide, generates natural
+            reply suggestions with AI, and helps you type an approved reply into the
+            currently focused text field.
+          </p>
+          <p>
+            The application never sends messages. Every message is reviewed and sent
+            manually by you.
+          </p>
+          <a href="/dashboard"><button class="primary">Open Dashboard →</button></a>
+        </div>
+
+        <div class="banner danger">
+          <strong>⚠ HUMAN REVIEW REQUIRED</strong>
+          <span>AI suggestions must be reviewed before sending. This application never sends messages automatically.</span>
+        </div>
+      </main>
+    </div>
+    <script src="/static/js/app.js"></script>
+  </body>
+</html>
