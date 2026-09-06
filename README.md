@@ -43,9 +43,10 @@ Key features:
 
 - AI reply generation (OpenAI API) for six tones: Friendly, Casual,
   Professional, Warm, Short, Conversational.
-- **Training knowledge base**: store your own guidelines and example replies so
-  every AI suggestion follows how *you* want to sound (a ready-made
-  "Cloudworker freelancer" profile is included).
+- **Training knowledge base**: store your own guidelines, example replies,
+  frequently used phrases, and custom instructions so every AI suggestion
+  follows how *you* want to sound. A generic **Custom Freelancer Writing
+  Profile** is included (fully editable, no platform-specific bias).
 - **Choose any AI model**: pick from a list of popular models (or type any model
   name) in Settings — the choice is applied to every generation and shown in the
   dashboard.
@@ -134,7 +135,11 @@ See `.env.example`. Values used by the backend:
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Override for compatible providers. |
 | `DATABASE_URL` | `sqlite:///./chatflow.db` | Local database. |
 | `CORS_ORIGINS` | localhost:8000 | Comma-separated allowed origins. |
+| `APP_ENV` | `development` | Environment: development / production / test. |
+| `LOG_LEVEL` | `INFO` | Logging verbosity. |
 | `DEFAULT_TONE` | `Friendly` | Default suggestion tone. |
+| `DEFAULT_RESPONSE_LENGTH` | `Medium` | Default response length (Short/Medium/Long). |
+| `TEMPERATURE` | `0.8` | AI temperature (0.0–2.0). |
 | `DEFAULT_COUNTDOWN_SECONDS` | `5` | Default autotype countdown. |
 | `DEFAULT_TYPING_INTERVAL` | `0.01` | Keystroke delay during autotype. |
 | `AUTOTYPE_ENABLED` | `false` | Autotype is off until enabled in Settings. |
@@ -143,42 +148,57 @@ See `.env.example`. Values used by the backend:
 ## How AI generation works
 
 1. The operator pastes conversation context (customer and operator turns).
-2. `POST /api/chat/generate` sends the context + tone to `AIService`.
+2. `POST /api/chat/generate` sends the context, tone, optional response length
+   (Short/Medium/Long), and an optional modifier (more engaging / more direct /
+   more polite / more confident / more empathetic) to `AIService`.
 3. The system prompt instructs the model to act as a drafting assistant: never
-   claim to be human, never invent facts about the operator, and output plain
-   reply text only.
+   claim to be human, never invent facts about the operator, never perform or
+   claim actions the operator did not take, and output plain reply text only.
 4. Three suggestions are returned, separated by a marker line and parsed into a
-   list.
-5. Each suggestion is run through the **reply checker** and **similarity
-   detector**.
+   list. Each is run through the **reply quality checker** (showing an
+   **Excellent / Good / Needs Improvement** badge plus any warnings directly on
+   the card) and the **similarity detector**.
+5. The **Improve Reply** feature rewrites an existing reply using one of nine
+   modes (more natural, shorter, longer, friendlier, more professional, fix
+   grammar, improve clarity, remove repetition, less robotic) or a custom
+   instruction, without replacing the original until the human chooses to use it.
 
-Generation is **read-only**: the API never queues, submits, or sends anything.
+Generated replies are scored as **Excellent / Good / Needs Improvement** (a
+heuristic writing-quality aid, clearly not scientifically validated).
 
-## Training the AI (Knowledge Base)
+Generation and improvement are **read-only**: the API never queues, submits, or
+sends anything.
+
+## Training the AI (Knowledge Base & Writing Profiles)
 
 The **Knowledge Base** page (under "Knowledge Base" in the sidebar, or
-`/dashboard#knowledge`) lets you *train* the AI to reply the way a
-Cloudworker freelancer would, without ML fine-tuning:
+`/dashboard#knowledge`) lets you guide the AI with **in-context learning**
+(no model fine-tuning needed):
 
-- **Instructions / Guidelines** — free-form rules the AI must follow for every
-  suggestion (tone, values, what to do/avoid, how to handle common situations).
+- **Guidelines** — free-form rules the AI must follow for every suggestion
+  (tone, values, what to do/avoid, how to handle common situations).
+- **Frequently used phrases** — phrases the AI may use where appropriate.
+- **Custom instructions** — additional rules that override defaults.
 - **Example replies** — paste `conversation → ideal reply` pairs the AI uses as
   a style reference (few-shot prompting).
 - **Enable / disable** toggle — turn your training content on or off per-session.
-- **Reset to Cloudworker defaults** — restores the included freelancer profile.
+- **Reset to Default** — clears custom content back to a clean, generic state.
 
-The bundled **Cloudworker Freelancer** profile already covers common support
-scenarios: order/shipping updates, refunds & disputes, product compatibility,
-"how do I" walkthroughs, escalations to a team lead, and a hard guard against
-ever soliciting passwords, card numbers, CVVs or verification codes.
-
-Every generation, improvement, and alternative request injects your active
-knowledge base into the prompt, so suggestions stay aligned with how you want
-to communicate. It is stored **locally in SQLite** and contains no credentials,
-tokens, or platform account data.
+In addition, the **Custom Freelancer Writing Profile** system lets you create,
+edit, delete, duplicate, activate, deactivate, and reset multiple writing
+profiles. Each profile can define your role, communication style, preferred
+tone, topics to discuss/avoid, custom instructions, example replies, greeting
+and closing preferences, and preferred minimum/maximum reply length. Only one
+profile is active at a time. The profile selected in **Settings → Active writing
+profile** is injected into every generation, improvement, and alternative
+request (falling back to the profile flagged as active). Profiles are stored
+**locally in SQLite** and contain no credentials, tokens, or platform account
+data.
 
 > **Note:** this is instruction/example "training" (in-context learning), not
-> model fine-tuning. It is instant, safe, and fully editable by you.
+> model fine-tuning. It is instant, safe, and fully editable by you. The bundled
+> profile is generic and platform-agnostic — no Cloudworkers rules, policies,
+> or credentials are hard-coded anywhere.
 
 ## How human review works
 
@@ -224,8 +244,9 @@ Guarantees:
   for reviewing every message **before** sending.
 - The similarity checker is a **writing-quality aid only** — it exists to help
   you avoid repetitive wording. It is not a bot-detection evade.
-- No Cloudworkers (or any platform) credentials, cookies, tokens, or passwords
-  are ever requested, collected, stored, or transmitted by this application.
+- No platform credentials, cookies, tokens, or passwords are ever requested,
+  collected, stored, or transmitted by this application. The generic writing
+  profile is platform-agnostic.
 - No randomized human-like delays, multi-account automation, CAPTCHA bypassing,
   or detection-evasion behavior exists in this codebase. Do not add any.
 
@@ -247,34 +268,46 @@ and ESC stop. PyAutoGUI is **mocked** — tests never touch a real keyboard.
 | GET | `/` | Landing page (frontend). |
 | GET | `/dashboard` | Main dashboard (frontend). |
 | GET | `/api/health` | Service health. |
-| POST | `/api/chat/generate` | Generate reply suggestions from context. |
-| POST | `/api/chat/improve` | Improve / regenerate a single reply. |
+| POST | `/api/chat/generate` | Generate reply suggestions from context (tone + length + modifier). |
+| POST | `/api/chat/improve` | Improve / rewrite a single reply (mode + tone). |
 | POST | `/api/chat/check` | Rule-based quality + similarity check. |
 | GET/POST | `/api/conversations` | List / create saved conversations. |
+| GET | `/api/conversations/search` | Search conversations by title/messages. |
 | GET/PUT/DELETE | `/api/conversations/{id}` | Read / update / delete saved conversation. |
-| GET/PUT | `/api/settings` | Read / update application settings. |
+| GET | `/api/conversations/{id}/export` | Export a conversation as JSON. |
+| DELETE | `/api/conversations` | Clear all conversations. |
+| GET/PUT | `/api/settings` | Read / update application settings (AI, writing, autotype, theme). |
 | GET/PUT | `/api/knowledge` | Read / update the training knowledge base. |
+| POST | `/api/knowledge/reset` | Reset the knowledge base to an empty default. |
+| GET/POST | `/api/profiles` | List / create writing profiles. |
+| GET | `/api/profiles/active` | Get the currently active writing profile. |
+| GET/PUT/DELETE | `/api/profiles/{id}` | Read / update / delete a writing profile. |
+| POST | `/api/profiles/{id}/duplicate` | Duplicate a writing profile. |
+| POST | `/api/profiles/{id}/activate` | Activate a writing profile. |
+| POST | `/api/profiles/{id}/reset` | Reset a profile to generic defaults. |
 | POST | `/api/autotype/start` | Coordinated countdown + type (blocks). |
 | POST | `/api/autotype/type` | Immediate type into focused field. |
 | POST | `/api/autotype/cancel` | Request cancellation. |
 | GET | `/api/autotype/status` | Current autotype state. |
 
-There is intentionally **no** `/api/send` and **no** `/api/auto-send`.
+There is intentionally **no** `/api/send`, **no** `/api/auto-send`, and **no**
+`/api/submit-message`.
 
 ## Project structure
 
 ```
 chatflow-assistant/
 ├── backend/
-│   ├── main.py               # FastAPI app, lifespan, static serving
+│   ├── main.py               # FastAPI app, lifespan, static serving, migrations
 │   ├── config.py             # pydantic-settings (reads .env)
 │   ├── database.py           # SQLAlchemy engine/session
-│   ├── models/               # Conversation, Message, Settings, KnowledgeBase
+│   ├── migrations.py         # lightweight idempotent column migrations
+│   ├── models/               # Conversation, Message, Settings, KnowledgeBase, WritingProfile
 │   ├── schemas/              # Pydantic request/response models
-│   ├── routes/               # chat, conversations, settings, knowledge, autotype
+│   ├── routes/               # chat, conversations, settings, knowledge, profiles, autotype
 │   └── services/
 │       ├── ai_service.py     # provider-agnostic AI abstraction (+ KB injection)
-│       ├── reply_checker.py  # rule-based reply quality checks
+│       ├── reply_checker.py  # rule-based reply quality checks + scoring
 │       ├── similarity.py     # repetition detection
 │       └── autotype_service.py  # PyAutoGUI typing + ESC polling
 ├── frontend/

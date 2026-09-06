@@ -7,8 +7,13 @@
     <title>Chatflow Assistant — Dashboard</title>
     <script>
       // Apply saved theme before first paint to avoid a flash of the wrong theme.
+      // Supports dark / light / system (follow OS preference).
       try {
-        if (localStorage.getItem("chatflow-theme") === "light") {
+        var t = localStorage.getItem("chatflow-theme");
+        var isLight =
+          t === "light" ||
+          (t === "system" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+        if (isLight) {
           document.documentElement.classList.add("light");
         }
       } catch (e) {}
@@ -24,6 +29,7 @@
           <a href="#dashboard" data-section="dashboard" class="nav-link active">Dashboard</a>
           <a href="#conversations" data-section="conversations" class="nav-link">Conversations</a>
           <a href="#history" data-section="history" class="nav-link">History</a>
+          <a href="#profiles" data-section="profiles" class="nav-link">Writing Profiles</a>
           <a href="#settings" data-section="settings" class="nav-link">Settings</a>
           <a href="#knowledge" data-section="knowledge" class="nav-link">Knowledge Base</a>
         </nav>
@@ -62,12 +68,29 @@
             <div class="tone-row">
               <label for="tone-select">Tone:</label>
               <select id="tone-select">
+                <option>Natural</option>
                 <option>Friendly</option>
-                <option>Casual</option>
                 <option>Professional</option>
+                <option>Casual</option>
                 <option>Warm</option>
-                <option>Short</option>
+                <option>Concise</option>
                 <option>Conversational</option>
+                <option>Short</option>
+              </select>
+              <label for="length-select">Length:</label>
+              <select id="length-select">
+                <option>Short</option>
+                <option selected>Medium</option>
+                <option>Long</option>
+              </select>
+              <label for="modifier-select">Style:</label>
+              <select id="modifier-select">
+                <option value="none">No special style</option>
+                <option value="more_engaging">More engaging</option>
+                <option value="more_direct">More direct</option>
+                <option value="more_polite">More polite</option>
+                <option value="more_confident">More confident</option>
+                <option value="more_empathetic">More empathetic</option>
               </select>
               <button id="btn-generate" class="primary">Generate Replies</button>
               <span id="generate-status" class="muted"></span>
@@ -75,8 +98,10 @@
           </div>
 
           <div id="suggestions-section" class="hidden">
-            <h2>AI SUGGESTIONS</h2>
-            <p class="muted" id="suggestions-note"></p>
+            <div class="suggestions-head">
+              <h2>AI SUGGESTIONS</h2>
+              <span class="muted" id="suggestions-note"></span>
+            </div>
             <div id="suggestion-list" class="suggestion-list"></div>
             <div class="wrap-buttons">
               <button id="btn-save-conversation">💾 Save Conversation</button>
@@ -102,6 +127,10 @@
               <div class="subtitle">Saved locally on this machine. No account data is ever stored.</div>
             </div>
           </div>
+          <div class="toolbar">
+            <input type="search" id="conv-search" placeholder="Search conversations…" />
+            <button id="btn-clear-conv" class="danger">Clear all</button>
+          </div>
           <div id="conv-list" class="conv-list"></div>
         </section>
 
@@ -117,6 +146,122 @@
           <div id="history-list" class="conv-list"></div>
         </section>
 
+        <!-- ============ WRITING PROFILES SECTION ============ -->
+        <section id="section-profiles" class="page hidden">
+          <div class="page-head">
+            <div>
+              <h1>Writing Profiles</h1>
+              <div class="subtitle">
+                Define how the AI should sound. Only one profile is active at a time.
+                Profiles are stored locally and contain no credentials or platform data.
+              </div>
+            </div>
+          </div>
+
+          <div class="profiles-layout">
+            <div class="card profile-side">
+              <button id="btn-new-profile" class="primary" style="width: 100%">+ New Profile</button>
+              <div id="profile-list" class="profile-list"></div>
+            </div>
+
+            <div class="card profile-editor" id="profile-editor">
+              <div class="field">
+                <label for="pf-name">Profile name <span class="req">*</span></label>
+                <input type="text" id="pf-name" placeholder="e.g. My support style" />
+              </div>
+
+              <div class="field">
+                <label for="pf-role">Role</label>
+                <input type="text" id="pf-role" placeholder="e.g. Freelance customer support specialist" />
+              </div>
+
+              <div class="field">
+                <label for="pf-description">Description</label>
+                <textarea id="pf-description" rows="2" placeholder="What kind of work is this profile for?"></textarea>
+              </div>
+
+              <div class="two-col">
+                <div class="field">
+                  <label for="pf-commstyle">Communication style</label>
+                  <select id="pf-commstyle">
+                    <option value="friendly">Friendly</option>
+                    <option value="professional">Professional</option>
+                    <option value="casual">Casual</option>
+                    <option value="warm">Warm</option>
+                    <option value="concise">Concise</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="pf-tone">Preferred tone</label>
+                  <select id="pf-tone">
+                    <option>Natural</option>
+                    <option>Friendly</option>
+                    <option>Professional</option>
+                    <option>Casual</option>
+                    <option>Warm</option>
+                    <option>Concise</option>
+                    <option>Conversational</option>
+                    <option>Short</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="two-col">
+                <div class="field">
+                  <label for="pf-minlen">Min reply length</label>
+                  <input type="number" id="pf-minlen" min="0" max="5000" value="10" />
+                </div>
+                <div class="field">
+                  <label for="pf-maxlen">Max reply length</label>
+                  <input type="number" id="pf-maxlen" min="0" max="50000" value="500" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="pf-topics-discuss">Topics you can discuss</label>
+                <textarea id="pf-topics-discuss" rows="2" placeholder="What you're happy to talk about / support."></textarea>
+              </div>
+
+              <div class="field">
+                <label for="pf-topics-avoid">Topics to avoid</label>
+                <textarea id="pf-topics-avoid" rows="2" placeholder="Things you won't discuss, or handle carefully."></textarea>
+              </div>
+
+              <div class="field">
+                <label for="pf-instructions">Custom instructions</label>
+                <textarea id="pf-instructions" rows="6" placeholder="Rules the AI should follow in this profile."></textarea>
+              </div>
+
+              <div class="field">
+                <label for="pf-examples">Example replies (style guide)</label>
+                <textarea id="pf-examples" rows="4" placeholder="Paste conversation → ideal reply pairs."></textarea>
+              </div>
+
+              <div class="two-col">
+                <div class="field">
+                  <label for="pf-greeting">Greeting preference</label>
+                  <textarea id="pf-greeting" rows="2" placeholder="How you usually open a reply."></textarea>
+                </div>
+                <div class="field">
+                  <label for="pf-closing">Closing preference</label>
+                  <textarea id="pf-closing" rows="2" placeholder="How you usually close a reply."></textarea>
+                </div>
+              </div>
+
+              <div class="pf-meta muted" id="pf-meta"></div>
+              <span id="pf-status" class="muted"></span>
+
+              <div class="wrap-buttons" style="margin-top: 14px">
+                <button id="btn-pf-save" class="primary">Save Profile</button>
+                <button id="btn-pf-duplicate">Duplicate</button>
+                <button id="btn-pf-activate" class="success">Activate</button>
+                <button id="btn-pf-reset">Reset to Defaults</button>
+                <button id="btn-pf-delete" class="danger">Delete</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- ============ SETTINGS SECTION ============ -->
         <section id="section-settings" class="page hidden">
           <div class="page-head">
@@ -126,15 +271,26 @@
             </div>
           </div>
           <form id="settings-form" class="settings-form">
+            <h3>AI</h3>
             <div class="field">
               <label for="set-tone">Default tone</label>
               <select id="set-tone">
+                <option>Natural</option>
                 <option>Friendly</option>
-                <option>Casual</option>
                 <option>Professional</option>
+                <option>Casual</option>
                 <option>Warm</option>
-                <option>Short</option>
+                <option>Concise</option>
                 <option>Conversational</option>
+                <option>Short</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="set-length">Default response length</label>
+              <select id="set-length">
+                <option>Short</option>
+                <option>Medium</option>
+                <option>Long</option>
               </select>
             </div>
             <div class="field">
@@ -151,7 +307,41 @@
                 <option value="o3-mini">o3-mini</option>
                 <option value="o4-mini">o4-mini</option>
               </select>
-              <span class="hint">10 popular models to choose from — applied on the next generation.</span>
+              <span class="hint">Applied on the next generation.</span>
+            </div>
+            <div class="field">
+              <label for="set-temperature">Temperature (0.0 – 2.0)</label>
+              <input type="number" id="set-temperature" min="0" max="2" step="0.1" />
+              <span class="hint">Higher = more creative, lower = more predictable.</span>
+            </div>
+
+            <h3>Writing</h3>
+            <div class="field">
+              <label for="set-style">Preferred style</label>
+              <input type="text" id="set-style" placeholder="e.g. Short, punchy, no fluff" />
+            </div>
+            <div class="field">
+              <label for="set-emoji">Emoji preference</label>
+              <select id="set-emoji">
+                <option>None</option>
+                <option>Use sparingly</option>
+                <option>Moderate</option>
+                <option>Frequent</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="set-active-profile">Active writing profile</label>
+              <select id="set-active-profile"></select>
+              <span class="hint">Picked up by the next AI generation.</span>
+            </div>
+
+            <h3>Autotype</h3>
+            <div class="field checkbox">
+              <input type="checkbox" id="set-autotype" />
+              <div>
+                <label for="set-autotype">Enable autotype</label>
+                <div class="hint">You must explicitly enable this before "Type Into Chat" will work.</div>
+              </div>
             </div>
             <div class="field">
               <label for="set-interval">Typing interval (seconds)</label>
@@ -163,20 +353,18 @@
               <input type="number" id="set-countdown" min="1" max="30" step="1" />
               <span class="hint">Time to focus the target text field before typing starts.</span>
             </div>
-            <div class="field checkbox">
-              <input type="checkbox" id="set-autotype" />
-              <div>
-                <label for="set-autotype">Enable autotype</label>
-                <div class="hint">You must explicitly enable this before "Type Into Chat" will work.</div>
-              </div>
-            </div>
+
+            <h3>Appearance</h3>
             <div class="field">
               <label for="set-theme">Theme</label>
               <select id="set-theme">
                 <option value="dark">Dark</option>
                 <option value="light">Light</option>
+                <option value="system">System</option>
               </select>
+              <span class="hint">"System" follows your OS light/dark preference.</span>
             </div>
+
             <div class="wrap-buttons">
               <button type="submit" class="primary">Save Settings</button>
             </div>
@@ -189,8 +377,8 @@
             <div>
               <h1>Knowledge Base</h1>
               <div class="subtitle">
-                Train the AI to reply the way you want. Edit guidelines and examples —
-                they guide every generated suggestion.
+                Guide the AI with your own rules and examples. Everything is stored
+                locally on this machine.
               </div>
             </div>
           </div>
@@ -198,19 +386,39 @@
           <div class="card">
             <div class="field">
               <label for="kb-name">Name</label>
-              <input type="text" id="kb-name" placeholder="e.g. Cloudworker Freelancer" />
+              <input type="text" id="kb-name" placeholder="e.g. My Knowledge Base" />
               <span class="hint">A label for this training profile.</span>
             </div>
 
             <div class="field" style="margin-top: 14px">
-              <label for="kb-instructions">Instructions / Guidelines</label>
+              <label for="kb-guidelines">Guidelines</label>
               <textarea
-                id="kb-instructions"
+                id="kb-guidelines"
                 class="context-editor"
                 rows="8"
                 placeholder="Tell the AI how you want it to behave: tone, values, what to do/avoid, how to handle common situations…"
               ></textarea>
-              <span class="hint">Injected into every generation prompt as rules to follow.</span>
+              <span class="hint">Rules injected into every generation prompt.</span>
+            </div>
+
+            <div class="field" style="margin-top: 14px">
+              <label for="kb-frequent">Frequently used phrases</label>
+              <textarea
+                id="kb-frequent"
+                class="context-editor"
+                rows="4"
+                placeholder="Phrases the AI may use where appropriate, one per line."
+              ></textarea>
+            </div>
+
+            <div class="field" style="margin-top: 14px">
+              <label for="kb-custom">Custom instructions</label>
+              <textarea
+                id="kb-custom"
+                class="context-editor"
+                rows="4"
+                placeholder="Additional instructions that override defaults."
+              ></textarea>
             </div>
 
             <div class="field" style="margin-top: 14px">
@@ -228,18 +436,41 @@
               <input type="checkbox" id="kb-enabled" />
               <div>
                 <label for="kb-enabled">Enable knowledge base</label>
-                <div class="hint">When enabled, instructions and examples are applied to all AI suggestions.</div>
+                <div class="hint">When enabled, your content is applied to all AI suggestions.</div>
               </div>
             </div>
 
             <div class="wrap-buttons" style="margin-top: 14px">
               <button id="btn-save-kb" class="primary">Save Knowledge Base</button>
-              <button id="btn-reset-kb" class="danger">Reset to Cloudworker Defaults</button>
+              <button id="btn-reset-kb" class="danger">Reset to Default</button>
             </div>
             <span id="kb-status" class="muted"></span>
           </div>
         </section>
       </main>
+    </div>
+
+    <!-- ============ CONVERSATION VIEW MODAL ============ -->
+    <div id="conv-modal" class="modal-backdrop hidden">
+      <div class="modal conv-modal-wide">
+        <h2 id="cv-title">Conversation</h2>
+        <div class="muted" id="cv-meta"></div>
+        <div class="cv-body">
+          <div>
+            <div class="cv-label">Context</div>
+            <pre class="cv-pre" id="cv-context"></pre>
+          </div>
+          <div>
+            <div class="cv-label">Suggestions</div>
+            <div id="cv-suggestions" class="cv-suggestions"></div>
+          </div>
+        </div>
+        <div class="wrap-buttons" style="justify-content: flex-end">
+          <button id="btn-cv-copy">Copy to clipboard</button>
+          <button id="btn-cv-export">Export JSON</button>
+          <button id="btn-cv-close" class="primary">Close</button>
+        </div>
+      </div>
     </div>
 
     <!-- ============ AUTOTYPE MODAL ============ -->
@@ -268,6 +499,7 @@
     <script src="/static/js/app.js"></script>
     <script src="/static/js/chat.js"></script>
     <script src="/static/js/history.js"></script>
+    <script src="/static/js/profiles.js"></script>
     <script src="/static/js/autotype.js"></script>
   </body>
 </html>

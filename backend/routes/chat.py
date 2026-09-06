@@ -18,7 +18,6 @@ from backend.schemas.chat import (
 )
 from backend.services.ai_service import AIError, _current_model, create_ai_service
 from backend.services.reply_checker import check_reply
-from backend.services.similarity import find_most_similar
 
 logger = logging.getLogger(__name__)
 
@@ -37,19 +36,45 @@ def _word_count(text: str) -> int:
 
 @router.post("/generate", response_model=GenerateResponse)
 def generate_replies(payload: ChatContext, db: Session = Depends(get_db)):
-    """Generate distinct AI reply suggestions for the given conversation context."""
+    """Generate distinct AI reply suggestions for the given conversation context.
+    Supports optional response length and writing modifier controls.
+    """
+    prompt_context = payload.context
+    tone = payload.tone
+
+    # Apply response-length instruction.
+    length_hint = ""
+    if payload.response_length == "Short":
+        length_hint = " Keep each suggestion short and to the point."
+    elif payload.response_length == "Long":
+        length_hint = " You may write longer, more detailed suggestions."
+
+    # Apply modifier instruction.
+    modifier_hint = ""
+    modifier_map = {
+        "more_engaging": " Make each suggestion more engaging and interactive.",
+        "more_direct": " Make each suggestion more direct and to the point.",
+        "more_polite": " Make each suggestion more polite and courteous.",
+        "more_confident": " Make each suggestion more confident and assured.",
+        "more_empathetic": " Make each suggestion more empathetic and understanding.",
+    }
+    modifier_hint = modifier_map.get(payload.modifier, "")
+
+    # Build composite context with added hints.
+    composite = prompt_context + length_hint + modifier_hint
+
     try:
-        suggestions = ai_service.generate_replies(payload.context, payload.tone, payload.suggestion_count)
+        suggestions = ai_service.generate_replies(composite, tone, payload.suggestion_count)
     except AIError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
-    # Run similarity + quality checks on each suggestion.
     saved_recent: list[str] = []
     warnings: list[str] = []
+    from backend.services.similarity import is_similar
     for s in suggestions:
-        similar, score, match = find_most_similar(s, saved_recent)
+        similar, score, match = is_similar(s, saved_recent)
         if similar:
-            warnings.append("⚠ Similar wording detected. Consider generating a more original response.")
+            warnings.append("Similar wording detected. Consider generating a more original response.")
         saved_recent.append(s)
         verdict = check_reply(s, [])
         for w in verdict["warnings"]:
@@ -67,8 +92,22 @@ def generate_replies(payload: ChatContext, db: Session = Depends(get_db)):
 @router.post("/improve", response_model=ImproveResponse)
 def improve_reply(payload: ImproveRequest):
     """Rewrite/improve a single reply without inventing new facts."""
+    instruction = payload.instruction
+    if payload.mode:
+        mode_instructions = {
+            "more_natural": "Make this response more natural and conversational.",
+            "shorter": "Make this response shorter and more concise.",
+            "longer": "Make this response longer and more detailed.",
+            "friendlier": "Make this response friendlier and warmer.",
+            "more_professional": "Make this response more professional and formal.",
+            "fix_grammar": "Fix any grammar or spelling issues, keeping the same meaning.",
+            "improve_clarity": "Improve the clarity and wording of this response.",
+            "remove_repetition": "Remove any repeated words or phrases.",
+            "less_robotic": "Make this response sound less robotic and more human.",
+        }
+        instruction = mode_instructions.get(payload.mode, instruction)
     try:
-        improved = ai_service.improve_reply(payload.reply, payload.instruction, payload.tone)
+        improved = ai_service.improve_reply(payload.reply, instruction, payload.tone)
     except AIError as exc:
         raise HTTPException(status_code=502, detail=str(exc))
 
@@ -84,5 +123,6 @@ def check_reply_endpoint(payload: ReplyCheckRequest):
         warnings=verdict["warnings"],
         similar=verdict["similar"],
         similarity_score=verdict["similarity_score"],
+        score=verdict["score"],
         passes=verdict["passes"],
     )

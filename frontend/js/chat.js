@@ -5,13 +5,30 @@ const chatState = {
   suggestions: [],
   recentReplies: [],
   tone: "Friendly",
+  responseLength: "Medium",
+  modifier: "none",
   similarityWarningCount: 0,
 };
+
+const IMPROVE_MODES = [
+  { value: "", label: "Custom instruction…" },
+  { value: "more_natural", label: "More natural" },
+  { value: "shorter", label: "Shorter" },
+  { value: "longer", label: "Longer" },
+  { value: "friendlier", label: "Friendlier" },
+  { value: "more_professional", label: "More professional" },
+  { value: "fix_grammar", label: "Fix grammar" },
+  { value: "improve_clarity", label: "Improve clarity" },
+  { value: "remove_repetition", label: "Remove repetition" },
+  { value: "less_robotic", label: "Less robotic" },
+];
 
 function initChat() {
   const generateBtn = document.getElementById("btn-generate");
   const ctxInput = document.getElementById("context-input");
   const toneSelect = document.getElementById("tone-select");
+  const lengthSelect = document.getElementById("length-select");
+  const modifierSelect = document.getElementById("modifier-select");
   const saveBtn = document.getElementById("btn-save-conversation");
   const clearBtn = document.getElementById("btn-clear");
 
@@ -19,12 +36,15 @@ function initChat() {
     if (s) {
       chatState.tone = s.default_tone;
       toneSelect.value = s.default_tone;
-      applyTheme(s.theme);
+      chatState.responseLength = s.default_response_length || "Medium";
+      lengthSelect.value = chatState.responseLength;
     }
   });
 
   generateBtn.addEventListener("click", generateReplies);
   toneSelect.addEventListener("change", () => (chatState.tone = toneSelect.value));
+  lengthSelect.addEventListener("change", () => (chatState.responseLength = lengthSelect.value));
+  modifierSelect.addEventListener("change", () => (chatState.modifier = modifierSelect.value));
   saveBtn.addEventListener("click", saveConversation);
   clearBtn.addEventListener("click", clearAll);
 
@@ -32,20 +52,19 @@ function initChat() {
   document.querySelectorAll(".nav-link").forEach((a) => {
     a.addEventListener("click", (e) => {
       e.preventDefault();
-      const s = a.dataset.section;
-      navigateToSection(s);
+      navigateToSection(a.dataset.section);
     });
   });
 
   // Deep-link support: /dashboard#conversations opens that section.
   const initial = (window.location.hash || "#dashboard").replace("#", "");
-  if (["dashboard", "conversations", "history", "settings", "knowledge"].includes(initial)) {
+  if (SECTIONS.includes(initial)) {
     showSection(initial);
     loadSectionData(initial);
   }
   window.addEventListener("hashchange", () => {
     const s = (window.location.hash || "#dashboard").replace("#", "");
-    if (["dashboard", "conversations", "history", "settings", "knowledge"].includes(s)) {
+    if (SECTIONS.includes(s)) {
       showSection(s);
       loadSectionData(s);
     }
@@ -64,6 +83,7 @@ function loadSectionData(section) {
   if (section === "conversations" || section === "history") loadConversations();
   if (section === "settings") loadSettingsForm();
   if (section === "knowledge") loadKnowledgeBase();
+  if (section === "profiles") loadProfiles();
   if (section === "dashboard") refreshStats();
 }
 
@@ -83,7 +103,13 @@ async function generateReplies() {
   try {
     const data = await api("/api/chat/generate", {
       method: "POST",
-      body: { context, tone: chatState.tone, suggestion_count: 3 },
+      body: {
+        context,
+        tone: chatState.tone,
+        response_length: chatState.responseLength,
+        modifier: chatState.modifier,
+        suggestion_count: 3,
+      },
     });
     chatState.suggestions = data.suggestions;
     const wordings = data.warnings || [];
@@ -93,6 +119,8 @@ async function generateReplies() {
       toast(wordings[0], "warning", 5000);
     }
     document.getElementById("suggestions-section").classList.remove("hidden");
+    document.getElementById("suggestions-note").textContent =
+      "Each suggestion is scored by a writing-quality heuristic. Review before use.";
     const modelUsed = data.model ? ` (${data.model})` : "";
     status.textContent = `${data.suggestions.length} suggestions generated with ${modelUsed.trim()}. Review before using.`;
   } catch (e) {
@@ -121,7 +149,10 @@ function renderSuggestions() {
     pill.style.background = "var(--warning-bg)";
     pill.style.color = "var(--warning)";
     pill.textContent = "AI GENERATED — REVIEW BEFORE SENDING";
-    head.append(title, pill);
+    const badge = document.createElement("span");
+    badge.className = "quality-badge q-pending";
+    badge.textContent = "…";
+    head.append(title, pill, badge);
     card.appendChild(head);
 
     const ta = document.createElement("textarea");
@@ -135,38 +166,48 @@ function renderSuggestions() {
     card.appendChild(meta);
     updateMeta(card, text);
 
+    const warnBox = document.createElement("div");
+    warnBox.className = "check-warnings";
+    card.appendChild(warnBox);
+
     const actions = document.createElement("div");
     actions.className = "s-actions";
 
-    const setIdx = (fn) => () => {
-      const editor = card.querySelector(".suggestion-text");
-      updateSuggestion(i, editor.value);
-      fn(i);
-    };
-
     const btnEdit = document.createElement("button");
     btnEdit.textContent = "✏️ Edit";
-    btnEdit.addEventListener("click", setIdx(() => {}));
     btnEdit.addEventListener("click", () => {
       const editor = card.querySelector(".suggestion-text");
       editor.focus();
     });
 
-    const btnCopy = mkBtn("📋 Copy", setIdx(copySuggestion), "copy");
-    const btnRegen = mkBtn("🔄 Regenerate", setIdx(regenerateSuggestion), "regen");
-    const btnType = mkBtn("⌨️ Type Into Chat", setIdx(typeSuggestion), "type");
+    const btnCopy = mkBtn("📋 Copy", () => copySuggestion(i));
+    const btnRegen = mkBtn("🔄 Regenerate", () => regenerateSuggestion(i));
+
+    const improveBox = document.createElement("div");
+    improveBox.className = "improve-row";
+    const impMode = document.createElement("select");
+    impMode.className = "imp-mode";
+    IMPROVE_MODES.forEach((m) => {
+      const opt = document.createElement("option");
+      opt.value = m.value;
+      opt.textContent = m.label;
+      impMode.appendChild(opt);
+    });
+    const impCustom = document.createElement("input");
+    impCustom.className = "imp-custom";
+    impCustom.placeholder = "Custom improve instruction…";
+    impCustom.type = "text";
+    const btnImprove = mkBtn("✨ Improve", () => improveSuggestion(i));
+    improveBox.append(impMode, impCustom, btnImprove);
+
+    const btnType = mkBtn("⌨️ Type Into Chat", () => typeSuggestion(i));
     btnType.classList.add("primary");
 
-    actions.append(btnEdit, btnCopy, btnRegen, btnType);
+    actions.append(btnEdit, improveBox, btnCopy, btnRegen, btnType);
     card.appendChild(actions);
 
-    const warn = document.createElement("div");
-    warn.className = "similarity-warning hidden";
-    warn.textContent = "⚠ Similar wording detected. Consider generating a more original response.";
-    card.appendChild(warn);
-
     list.appendChild(card);
-    checkSimilarityForCard(card, i, text);
+    runQualityCheck(card, i, text);
   });
 }
 
@@ -175,6 +216,10 @@ function mkBtn(label, onClick) {
   b.textContent = label;
   b.addEventListener("click", onClick);
   return b;
+}
+
+function getCard(idx) {
+  return document.querySelector(`.suggestion-card[data-index="${idx}"]`);
 }
 
 function updateSuggestion(idx, value) {
@@ -187,7 +232,6 @@ async function copySuggestion(idx) {
     await navigator.clipboard.writeText(text);
     toast("Copied to clipboard.", "ok");
   } catch {
-    // Fallback
     const ta = document.createElement("textarea");
     ta.value = text;
     document.body.appendChild(ta);
@@ -200,37 +244,93 @@ async function copySuggestion(idx) {
 
 async function regenerateSuggestion(idx) {
   const current = chatState.suggestions[idx];
+  if (!current.trim()) {
+    toast("Nothing to regenerate.", "warning");
+    return;
+  }
   const status = document.getElementById("generate-status");
   status.innerHTML = '<span class="spinner"></span> Regenerating…';
   try {
     const data = await api("/api/chat/improve", {
       method: "POST",
-      body: { reply: current, instruction: "Generate a different, fresh alternative with the same meaning.", tone: chatState.tone },
+      body: {
+        reply: current,
+        instruction: "Generate a different, fresh alternative with the same meaning.",
+        tone: chatState.tone,
+      },
     });
+    const card = getCard(idx);
+    const editor = card.querySelector(".suggestion-text");
+    editor.value = data.reply;
     chatState.suggestions[idx] = data.reply;
-    renderSuggestions();
-    status.textContent = "Regenerated.";
+    updateMeta(card, data.reply);
+    runQualityCheck(card, idx, data.reply);
+    status.textContent = "Regenerated. Review before use.";
   } catch (e) {
     status.textContent = "";
     toast(e.message, "error");
   }
 }
 
-async function checkSimilarityForCard(card, idx, text) {
-  if (!chatState.recentReplies.length) return;
+async function improveSuggestion(idx) {
+  const current = chatState.suggestions[idx];
+  if (!current.trim()) {
+    toast("Nothing to improve.", "warning");
+    return;
+  }
+  const card = getCard(idx);
+  const mode = card.querySelector(".imp-mode").value;
+  const custom = card.querySelector(".imp-custom").value.trim();
+  const status = document.getElementById("generate-status");
+  status.innerHTML = '<span class="spinner"></span> Improving…';
+  try {
+    const body = { reply: current, tone: chatState.tone };
+    if (custom) {
+      body.instruction = custom;
+    } else if (mode) {
+      body.mode = mode;
+    } else {
+      body.instruction = "Improve the clarity and natural tone of this reply.";
+    }
+    const data = await api("/api/chat/improve", { method: "POST", body });
+    const editor = card.querySelector(".suggestion-text");
+    editor.value = data.reply;
+    chatState.suggestions[idx] = data.reply;
+    updateMeta(card, data.reply);
+    runQualityCheck(card, idx, data.reply);
+    status.textContent = "Improved. Review before use.";
+    toast("Reply improved.", "ok");
+  } catch (e) {
+    status.textContent = "";
+    toast(e.message, "error");
+  }
+}
+
+async function runQualityCheck(card, idx, text) {
+  const badge = card.querySelector(".quality-badge");
+  const warnBox = card.querySelector(".check-warnings");
+  warnBox.innerHTML = "";
   try {
     const res = await api("/api/chat/check", {
       method: "POST",
       body: { reply: text, recent_replies: chatState.recentReplies },
     });
-    const warn = card.querySelector(".similarity-warning");
-    if (res.similar && warn.classList.contains("hidden")) {
-      warn.classList.remove("hidden");
+    badge.textContent = res.score;
+    badge.classList.remove("q-pending", "q-excellent", "q-good", "q-fail");
+    badge.classList.add(res.score === "Excellent" ? "q-excellent" : res.score === "Good" ? "q-good" : "q-fail");
+    if (res.similar && !card.dataset.counted) {
+      card.dataset.counted = "1";
       chatState.similarityWarningCount += 1;
       refreshStats();
     }
-  } catch {
-    /* offline check is non-critical */
+    res.warnings.forEach((w) => {
+      const div = document.createElement("div");
+      div.className = "check-warning" + (w.startsWith("Similar") ? " warn-sim" : "");
+      div.textContent = w;
+      warnBox.appendChild(div);
+    });
+  } catch (e) {
+    badge.textContent = "Offline";
   }
 }
 
@@ -254,6 +354,10 @@ async function saveConversation() {
   const ctx = document.getElementById("context-input").value.trim();
   const tone = chatState.tone;
   const suggestions = chatState.suggestions.filter((s) => s.trim());
+  if (!suggestions.length) {
+    toast("Generate some suggestions first.", "warning");
+    return;
+  }
   const title = prompt("Conversation title:", "Untitled conversation") || "Untitled conversation";
   try {
     const conv = await api("/api/conversations", {
@@ -271,6 +375,7 @@ function clearAll() {
   document.getElementById("suggestions-section").classList.add("hidden");
   document.getElementById("suggestion-list").innerHTML = "";
   document.getElementById("context-input").value = "";
+  document.getElementById("suggestions-note").textContent = "";
   chatState.suggestions = [];
   chatState.recentReplies = [];
 }
@@ -292,7 +397,7 @@ async function refreshStats() {
 // Expose for app.js init
 window.initApp = initChat;
 
-// settings form
+// ============ SETTINGS FORM ============
 async function loadSettingsForm() {
   const s = await loadSettings(false);
   if (!s) return;
@@ -301,12 +406,18 @@ async function loadSettingsForm() {
     if (el) el.value = val;
   };
   set("set-tone", s.default_tone);
-  // Keep a saved custom model visible even if it is not one of the 10 options.
+  set("set-length", s.default_response_length || "Medium");
   fillModelSelect("set-model", s.ai_model);
+  set("set-temperature", s.temperature);
+  set("set-style", s.preferred_style);
+  set("set-emoji", s.emoji_preference);
   set("set-interval", s.typing_interval);
   set("set-countdown", s.countdown_seconds);
   set("set-theme", s.theme);
   document.getElementById("set-autotype").checked = !!s.autotype_enabled;
+  if (window.populateActiveProfileSelect) {
+    await window.populateActiveProfileSelect(s.active_profile_id);
+  }
 }
 
 function fillModelSelect(id, value) {
@@ -326,9 +437,16 @@ const settingsForm = document.getElementById("settings-form");
 if (settingsForm) {
   settingsForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    const profileSel = document.getElementById("set-active-profile");
+    const activeId = profileSel && profileSel.value ? parseInt(profileSel.value, 10) : null;
     const body = {
       default_tone: document.getElementById("set-tone").value,
+      default_response_length: document.getElementById("set-length").value,
       ai_model: document.getElementById("set-model").value.trim(),
+      temperature: parseFloat(document.getElementById("set-temperature").value) || 0.8,
+      preferred_style: document.getElementById("set-style").value,
+      emoji_preference: document.getElementById("set-emoji").value,
+      active_profile_id: activeId,
       typing_interval: parseFloat(document.getElementById("set-interval").value) || 0.01,
       countdown_seconds: parseInt(document.getElementById("set-countdown").value, 10) || 5,
       autotype_enabled: document.getElementById("set-autotype").checked,
@@ -347,9 +465,9 @@ if (settingsForm) {
 // ============ KNOWLEDGE BASE ============
 
 const KB_DEFAULTS = {
-  name: "Cloudworker Freelancer",
-  instructions:
-    "You are helping a freelance online support worker (Cloudworker) communicate with " +
+  name: "My Knowledge Base",
+  guidelines:
+    "You are helping a freelance customer support specialist communicate with " +
     "customers. The operator reviews and manually sends every message themselves; you " +
     "never send anything.\n" +
     "- Keep replies polite, professional and friendly.\n" +
@@ -362,20 +480,13 @@ const KB_DEFAULTS = {
     "- Never use pressure tactics or deception.\n" +
     "- If information is missing, it is acceptable to ask a clarifying question rather " +
     "than guess.\n" +
-    "- Order/shipping questions: politely confirm the order number first, then give a " +
-    "status update or offer to check/escalate.\n" +
-    "- Refunds and disputes: acknowledge frustration, explain the process in plain steps, " +
-    "and never promise specific amounts or timelines that are not in the context.\n" +
-    "- Product compatibility: ask for the exact model/version before confirming, and " +
-    "clearly separate what is confirmed from what still needs checking.\n" +
-    "- 'How do I ...' questions: give simple, numbered step-by-step instructions the " +
-    "customer can follow.\n" +
-    "- Escalations: for issues you cannot resolve, offer to escalate to a team lead or " +
-    "supervisor in a reassuring way.\n" +
+    "- NEVER claim to have performed an action you did not actually perform.\n" +
     "- NEVER request passwords, PINs, card numbers, CVVs, or one-time verification codes " +
     "from customers. If credentials are involved, direct them to the provider's official " +
     "support channel instead.\n" +
     "- NEVER ask a customer to 'verify their account' by sharing sensitive data in the chat.",
+  frequently_used_phrases: "",
+  custom_instructions: "",
   examples:
     "Customer: My order hasn't arrived yet and it's been two weeks.\n" +
     "Good reply: I'm sorry your order still hasn't arrived — that's frustrating, and I " +
@@ -417,7 +528,9 @@ async function loadKnowledgeBase() {
       if (el) el.value = val;
     };
     set("kb-name", kb.name);
-    set("kb-instructions", kb.instructions);
+    set("kb-guidelines", kb.guidelines);
+    set("kb-frequent", kb.frequently_used_phrases);
+    set("kb-custom", kb.custom_instructions);
     set("kb-examples", kb.examples);
     document.getElementById("kb-enabled").checked = !!kb.enabled;
     const status = document.getElementById("kb-status");
@@ -430,7 +543,9 @@ async function loadKnowledgeBase() {
 async function saveKnowledgeBase() {
   const body = {
     name: document.getElementById("kb-name").value,
-    instructions: document.getElementById("kb-instructions").value,
+    guidelines: document.getElementById("kb-guidelines").value,
+    frequently_used_phrases: document.getElementById("kb-frequent").value,
+    custom_instructions: document.getElementById("kb-custom").value,
     examples: document.getElementById("kb-examples").value,
     enabled: document.getElementById("kb-enabled").checked,
   };
@@ -445,13 +560,15 @@ async function saveKnowledgeBase() {
 }
 
 async function resetKnowledgeBase() {
-  if (!confirm("Reset the knowledge base to the Cloudworker Freelancer defaults? This overwrites your custom content.")) return;
+  if (!confirm("Reset the knowledge base to the default? This overwrites your custom content.")) return;
   const set = (id, val) => {
     const el = document.getElementById(id);
     if (el) el.value = val;
   };
   set("kb-name", KB_DEFAULTS.name);
-  set("kb-instructions", KB_DEFAULTS.instructions);
+  set("kb-guidelines", KB_DEFAULTS.guidelines);
+  set("kb-frequent", KB_DEFAULTS.frequently_used_phrases);
+  set("kb-custom", KB_DEFAULTS.custom_instructions);
   set("kb-examples", KB_DEFAULTS.examples);
   document.getElementById("kb-enabled").checked = true;
   toast("Review the reset content, then click Save Knowledge Base.", "warning", 6000);

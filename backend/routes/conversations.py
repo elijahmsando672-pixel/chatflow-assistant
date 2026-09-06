@@ -1,8 +1,11 @@
-"""Conversation history CRUD endpoints. Local storage only."""
+"""Conversation history CRUD endpoints. Local storage only.
+Includes search and export functionality. Never stores credentials, tokens,
+cookies or account data.
+"""
 import json
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from backend.database import get_db
@@ -17,6 +20,50 @@ from backend.schemas.settings import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+
+
+def _to_out(conv: Conversation) -> ConversationOut:
+    try:
+        suggestions = json.loads(conv.suggestions_json or "[]")
+    except json.JSONDecodeError:
+        suggestions = []
+    return ConversationOut(
+        id=conv.id,
+        title=conv.title,
+        customer_label=conv.customer_label,
+        tone=conv.tone,
+        messages=conv.messages,
+        suggestions=suggestions,
+        created_at=conv.created_at,
+    )
+
+
+@router.get("/search", response_model=list[ConversationListItem])
+def search_conversations(q: str = Query(default="", min_length=0, max_length=500), db: Session = Depends(get_db)):
+    """Search conversations by title or message content."""
+    query = db.query(Conversation).order_by(Conversation.created_at.desc())
+    if q.strip():
+        pattern = f"%{q.strip()}%"
+        query = query.filter(
+            (Conversation.title.ilike(pattern)) | (Conversation.messages.ilike(pattern))
+        )
+    items = query.all()
+    result = []
+    for conv in items:
+        try:
+            count = len(json.loads(conv.suggestions_json or "[]"))
+        except json.JSONDecodeError:
+            count = 0
+        result.append(
+            ConversationListItem(
+                id=conv.id,
+                title=conv.title,
+                customer_label=conv.customer_label,
+                created_at=conv.created_at,
+                suggestions_count=count,
+            )
+        )
+    return result
 
 
 @router.get("", response_model=list[ConversationListItem])
@@ -40,6 +87,36 @@ def list_conversations(db: Session = Depends(get_db)):
     return result
 
 
+@router.get("/{conversation_id}", response_model=ConversationOut)
+def get_conversation(conversation_id: int, db: Session = Depends(get_db)):
+    conv = db.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return _to_out(conv)
+
+
+@router.get("/{conversation_id}/export")
+def export_conversation(conversation_id: int, db: Session = Depends(get_db)):
+    """Export a conversation as structured JSON text."""
+    conv = db.get(Conversation, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    suggestions = []
+    try:
+        suggestions = json.loads(conv.suggestions_json or "[]")
+    except json.JSONDecodeError:
+        pass
+    return {
+        "id": conv.id,
+        "title": conv.title,
+        "customer_label": conv.customer_label,
+        "tone": conv.tone,
+        "messages": conv.messages,
+        "suggestions": suggestions,
+        "created_at": conv.created_at.isoformat() if conv.created_at else None,
+    }
+
+
 @router.post("", response_model=ConversationOut, status_code=201)
 def create_conversation(payload: ConversationCreate, db: Session = Depends(get_db)):
     conv = Conversation(
@@ -52,14 +129,6 @@ def create_conversation(payload: ConversationCreate, db: Session = Depends(get_d
     db.add(conv)
     db.commit()
     db.refresh(conv)
-    return _to_out(conv)
-
-
-@router.get("/{conversation_id}", response_model=ConversationOut)
-def get_conversation(conversation_id: int, db: Session = Depends(get_db)):
-    conv = db.get(Conversation, conversation_id)
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found.")
     return _to_out(conv)
 
 
@@ -88,17 +157,9 @@ def delete_conversation(conversation_id: int, db: Session = Depends(get_db)):
     db.commit()
 
 
-def _to_out(conv: Conversation) -> ConversationOut:
-    try:
-        suggestions = json.loads(conv.suggestions_json or "[]")
-    except json.JSONDecodeError:
-        suggestions = []
-    return ConversationOut(
-        id=conv.id,
-        title=conv.title,
-        customer_label=conv.customer_label,
-        tone=conv.tone,
-        messages=conv.messages,
-        suggestions=suggestions,
-        created_at=conv.created_at,
-    )
+@router.delete("")
+def clear_all_conversations(db: Session = Depends(get_db)):
+    """Delete all conversations."""
+    count = db.query(Conversation).delete()
+    db.commit()
+    return {"deleted": count}

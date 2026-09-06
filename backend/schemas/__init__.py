@@ -17,6 +17,12 @@ from backend.schemas.settings import (
     SettingsUpdate,
     TONES,
 )
+from backend.schemas.writing_profile import (
+    WritingProfileCreate,
+    WritingProfileListItem,
+    WritingProfileOut,
+    WritingProfileUpdate,
+)
 from backend.schemas.knowledge_base import KnowledgeBaseOut, KnowledgeBaseUpdate
 
 __all__ = [
@@ -36,5 +42,9 @@ __all__ = [
     "AutotypeStart",
     "KnowledgeBaseOut",
     "KnowledgeBaseUpdate",
+    "WritingProfileCreate",
+    "WritingProfileListItem",
+    "WritingProfileOut",
+    "WritingProfileUpdate",
     "TONES",
 ]

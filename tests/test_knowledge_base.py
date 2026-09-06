@@ -5,7 +5,8 @@ from unittest.mock import MagicMock
 from backend.config import Settings
 from backend.services.ai_service import AIService, _current_model, _with_knowledge_base
 
-TINY_INSTRUCTIONS = "Always acknowledge the customer first."
+TINY_GUIDELINES = "Always acknowledge the customer first."
+TINY_INSTRUCTIONS = "Never mention the platform you work for."
 TINY_EXAMPLES = "Customer: hi\nGood reply: Hello!"
 
 
@@ -13,13 +14,15 @@ def _settings():
     return Settings(openai_api_key="sk-test", _env_file=None)
 
 
-def _service_with(client, content, instructions, examples):
+def _service_with(client, content, guidelines, examples):
     """Create an AIService with a pre-seeded KB row and a mocked client."""
     client.put(
         "/api/knowledge",
         json={
-            "name": "Cloudworker",
-            "instructions": instructions,
+            "name": "Custom Profile",
+            "guidelines": guidelines,
+            "custom_instructions": "",
+            "frequently_used_phrases": "",
             "examples": examples,
             "enabled": True,
         },
@@ -41,49 +44,78 @@ def _service_with(client, content, instructions, examples):
 def test_knowledge_base_crud_roundtrip(client):
     res = client.put(
         "/api/knowledge",
-        json={"name": "Cloudworker", "instructions": TINY_INSTRUCTIONS, "examples": TINY_EXAMPLES, "enabled": True},
+        json={
+            "name": "Custom Profile",
+            "guidelines": TINY_GUIDELINES,
+            "custom_instructions": TINY_INSTRUCTIONS,
+            "frequently_used_phrases": "Thanks for reaching out",
+            "examples": TINY_EXAMPLES,
+            "enabled": True,
+        },
     )
     assert res.status_code == 200
     body = res.json()
-    assert body["name"] == "Cloudworker"
-    assert body["instructions"] == TINY_INSTRUCTIONS
+    assert body["name"] == "Custom Profile"
+    assert body["guidelines"] == TINY_GUIDELINES
+    assert body["custom_instructions"] == TINY_INSTRUCTIONS
     assert body["enabled"] is True
 
     got = client.get("/api/knowledge").json()
-    assert got["name"] == "Cloudworker"
+    assert got["name"] == "Custom Profile"
     assert got["examples"] == TINY_EXAMPLES
+    assert got["frequently_used_phrases"] == "Thanks for reaching out"
 
 
 def test_knowledge_base_seeded_when_missing(client):
     got = client.get("/api/knowledge").json()
-    assert got["name"] == "Cloudworker Freelancer"
+    assert got["name"] == "My Knowledge Base"
     assert got["enabled"] is True
-    assert "Cloudworker" in got["instructions"]
 
 
 def test_knowledge_base_disabled(client):
     res = client.put(
         "/api/knowledge",
-        json={"name": "Off", "instructions": "x", "examples": "", "enabled": False},
+        json={"name": "Off", "guidelines": "x", "examples": "", "custom_instructions": "", "frequently_used_phrases": "", "enabled": False},
     )
     assert res.status_code == 200
     assert res.json()["enabled"] is False
     assert client.get("/api/knowledge").json()["enabled"] is False
 
 
+def test_knowledge_base_reset_clears_content(client):
+    client.put(
+        "/api/knowledge",
+        json={"name": "Temp", "guidelines": "Custom stuff", "examples": "custom ex", "enabled": True},
+    )
+    res = client.post("/api/knowledge/reset")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["name"] == "My Knowledge Base"
+    assert body["guidelines"] == ""
+    assert body["examples"] == ""
+
+
 def test_with_knowledge_base_wraps_when_enabled(client):
     client.put(
         "/api/knowledge",
-        json={"name": "T", "instructions": "Be brief.", "examples": "A: hi\nB: hello", "enabled": True},
+        json={
+            "name": "T",
+            "guidelines": "Be brief.",
+            "custom_instructions": "Keep it friendly.",
+            "frequently_used_phrases": "Just checking in!",
+            "examples": "A: hi\nB: hello",
+            "enabled": True,
+        },
     )
     prompt = _with_knowledge_base("Write a reply.")
     assert "OPERATOR KNOWLEDGE BASE" in prompt
     assert "Be brief." in prompt
     assert "hello" in prompt
+    assert "Just checking in!" in prompt
 
 
 def test_with_knowledge_base_empty_when_disabled(client):
-    client.put("/api/knowledge", json={"name": "T", "instructions": "x", "examples": "", "enabled": False})
+    client.put("/api/knowledge", json={"name": "T", "guidelines": "x", "examples": "", "enabled": False})
     prompt = _with_knowledge_base("Write a reply.")
     assert "OPERATOR KNOWLEDGE BASE" not in prompt
     assert prompt == "Write a reply."
@@ -93,7 +125,7 @@ def test_generate_replies_injects_knowledge_base(client):
     svc = _service_with(
         client,
         "Sorry for the delay - let me check that for you.",
-        TINY_INSTRUCTIONS,
+        TINY_GUIDELINES,
         "",
     )
     results = svc.generate_replies("Customer: where is my order?", "Friendly", 1)

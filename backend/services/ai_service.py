@@ -7,7 +7,6 @@ read-only and NEVER sends/submits anything.
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 from openai import OpenAI
 
@@ -91,6 +90,7 @@ class AIService:
         """Return a list of distinct reply suggestions for a conversation context."""
         user_prompt = _GENERATE_TEMPLATE.format(context=context, count=count, tone=tone.lower())
         user_prompt = _with_knowledge_base(user_prompt)
+        user_prompt = _with_writing_profile(user_prompt)
         raw = self._complete(
             [
                 {"role": "system", "content": _SYSTEM_PROMPT},
@@ -98,7 +98,6 @@ class AIService:
             ]
         )
         suggestions = _split_by_separator(raw)
-        # Trim to requested count; drop empty entries.
         suggestions = [s for s in suggestions if s.strip()][:count]
         if not suggestions:
             raise AIError("The AI returned no usable suggestions. Please try again.")
@@ -108,6 +107,7 @@ class AIService:
         """Rephrase an existing reply into alternative versions."""
         user_prompt = _ALTERNATIVES_TEMPLATE.format(reply=reply, tone=tone.lower(), count=count)
         user_prompt = _with_knowledge_base(user_prompt)
+        user_prompt = _with_writing_profile(user_prompt)
         raw = self._complete(
             [
                 {"role": "system", "content": _SYSTEM_PROMPT},
@@ -124,6 +124,7 @@ class AIService:
         """Rewrite/improve a single reply according to instruction and tone."""
         user_prompt = _IMPROVE_TEMPLATE.format(reply=reply, tone=tone.lower(), instruction=instruction)
         user_prompt = _with_knowledge_base(user_prompt)
+        user_prompt = _with_writing_profile(user_prompt)
         improved = self._complete(
             [
                 {"role": "system", "content": _SYSTEM_PROMPT},
@@ -158,8 +159,8 @@ def _current_model(default_settings: Settings) -> str:
 
 
 def _load_knowledge_base() -> str:
-    """Return the active knowledge base text (instructions + examples) to inject
-    into AI prompts, or an empty string if disabled/none.
+    """Return the active knowledge base text to inject into AI prompts, or
+    an empty string if disabled/none.
     """
     from backend.models.knowledge_base import KnowledgeBase
     from backend.database import SessionLocal
@@ -170,12 +171,22 @@ def _load_knowledge_base() -> str:
             if not row or not row.enabled:
                 return ""
             parts = []
-            if row.instructions.strip():
-                parts.append("Follow these operator-defined instructions for every reply:")
-                parts.append(row.instructions.strip())
-            if row.examples.strip():
+            guidelines = getattr(row, "guidelines", "") or ""
+            if guidelines.strip():
+                parts.append("Follow these operator-defined guidelines for every reply:")
+                parts.append(guidelines.strip())
+            phrases = getattr(row, "frequently_used_phrases", "") or ""
+            if phrases.strip():
+                parts.append("You may use these frequently used phrases where appropriate:")
+                parts.append(phrases.strip())
+            custom = getattr(row, "custom_instructions", "") or ""
+            if custom.strip():
+                parts.append("Additional custom instructions:")
+                parts.append(custom.strip())
+            examples = getattr(row, "examples", "") or ""
+            if examples.strip():
                 parts.append("Use the following examples as a style guide for tone and content:")
-                parts.append(row.examples.strip())
+                parts.append(examples.strip())
             return "\n\n".join(parts).strip()
     except Exception:  # pragma: no cover - never block generation on KB load failure
         return ""
@@ -186,6 +197,75 @@ def _with_knowledge_base(user_prompt: str) -> str:
     if not kb:
         return user_prompt
     return f"{user_prompt}\n\n--- OPERATOR KNOWLEDGE BASE ---\n{kb}\n--- END KNOWLEDGE BASE ---"
+
+
+def _load_writing_profile() -> str:
+    """Return the active writing profile as prompt text, or '' if none set.
+
+    The profile selected in Settings (active_profile_id) is authoritative; if
+    unset or missing it falls back to the first profile flagged as active.
+    Profiles are local and contain no credentials, tokens or platform data.
+    """
+    from backend.database import SessionLocal
+    from backend.models.settings import Settings as SettingsModel
+    from backend.models.writing_profile import WritingProfile
+
+    try:
+        with SessionLocal() as db:
+            profile = None
+            settings_row = db.query(SettingsModel).order_by(SettingsModel.id).first()
+            if settings_row and settings_row.active_profile_id:
+                profile = db.get(WritingProfile, settings_row.active_profile_id)
+            if profile is None:
+                profile = (
+                    db.query(WritingProfile)
+                    .filter(WritingProfile.is_active.is_(True))
+                    .order_by(WritingProfile.id)
+                    .first()
+                )
+            if profile is None:
+                return ""
+
+            parts: list[str] = []
+            meta: list[str] = []
+            if profile.name:
+                meta.append(f"Profile name: {profile.name}")
+            if profile.role:
+                meta.append(f"Role: {profile.role}")
+            if profile.communication_style:
+                meta.append(f"Communication style: {profile.communication_style}")
+            if profile.preferred_tone:
+                meta.append(f"Preferred tone: {profile.preferred_tone}")
+            if profile.min_reply_length is not None and profile.max_reply_length is not None:
+                meta.append(
+                    f"Preferred reply length: {profile.min_reply_length}-{profile.max_reply_length} characters"
+                )
+            if meta:
+                parts.append("\n".join(meta))
+
+            for label, value in (
+                ("Topics you can discuss", profile.topics_can_discuss),
+                ("Topics to avoid", profile.topics_to_avoid),
+                ("Greeting preference", profile.greeting_preference),
+                ("Closing preference", profile.closing_preference),
+            ):
+                if value and value.strip():
+                    parts.append(f"{label}:\n{value.strip()}")
+
+            if profile.custom_instructions and profile.custom_instructions.strip():
+                parts.append(f"Custom instructions:\n{profile.custom_instructions.strip()}")
+            if profile.example_replies and profile.example_replies.strip():
+                parts.append(f"Example replies (style guide):\n{profile.example_replies.strip()}")
+            return "\n\n".join(parts).strip()
+    except Exception:  # pragma: no cover - never block generation on a profile read
+        return ""
+
+
+def _with_writing_profile(user_prompt: str) -> str:
+    profile = _load_writing_profile()
+    if not profile:
+        return user_prompt
+    return f"{user_prompt}\n\n--- OPERATOR WRITING PROFILE ---\n{profile}\n--- END WRITING PROFILE ---"
 
 
 def create_ai_service(settings: Settings | None = None) -> AIService:

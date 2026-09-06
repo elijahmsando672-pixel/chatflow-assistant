@@ -7,7 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class KnowledgeBaseUpdate(BaseModel):
     name: str = Field(default="My Knowledge Base", max_length=255)
-    instructions: str = Field(default="", max_length=50000)
+    guidelines: str = Field(default="", max_length=50000)
+    frequently_used_phrases: str = Field(default="", max_length=50000)
+    custom_instructions: str = Field(default="", max_length=50000)
     examples: str = Field(default="", max_length=50000)
     enabled: bool = Field(default=True)
 
@@ -17,7 +19,9 @@ class KnowledgeBaseOut(BaseModel):
 
     id: int
     name: str
-    instructions: str
+    guidelines: str
+    frequently_used_phrases: str
+    custom_instructions: str
     examples: str
     enabled: bool
     created_at: datetime

@@ -33,18 +33,20 @@ def client():
 
 @pytest.fixture(autouse=True)
 def clean_settings():
-    """Reset settings and knowledge base rows to a clean state before each test."""
+    """Reset all mutable tables to a clean state before each test."""
     from backend.models.settings import Settings
     from backend.models.knowledge_base import KnowledgeBase
+    from backend.models.writing_profile import WritingProfile
+    from backend.models.conversation import Conversation
 
     with SessionLocal() as db:
-        for model in (Settings, KnowledgeBase):
+        for model in (Conversation, KnowledgeBase, WritingProfile, Settings):
             for row in db.query(model).all():
                 db.delete(row)
             db.commit()
     yield
     with SessionLocal() as db:
-        for model in (Settings, KnowledgeBase):
+        for model in (Conversation, KnowledgeBase, WritingProfile, Settings):
             for row in db.query(model).all():
                 db.delete(row)
             db.commit()

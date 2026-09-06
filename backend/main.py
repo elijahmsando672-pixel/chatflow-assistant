@@ -30,6 +30,8 @@ FRONTEND_DIR = BASE_DIR / "frontend"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    from backend.migrations import run_migrations
+    run_migrations(engine)
     Base.metadata.create_all(bind=engine)
     logger.info("Database initialized")
     yield
