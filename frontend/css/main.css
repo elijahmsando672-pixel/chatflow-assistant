@@ -1,33 +1,43 @@
+/* Chatflow Assistant — main theme & shared styles.
+
+Theme variables are defined on the <html> element (dark default) and switched
+by the `.light` class. An inline script in each page applies `.light` before
+first paint so there is no flash of the wrong theme.
+*/
 :root {
-  --bg: #0f1117;
-  --bg-panel: #171a23;
-  --bg-elev: #1e222e;
-  --border: #2a2f3d;
-  --border-strong: #394052;
-  --text: #e6e8ef;
-  --text-dim: #9aa3b5;
+  --bg: #0d0f16;
+  --bg-panel: #141824;
+  --bg-elev: #1b2131;
+  --bg-hover: #222a3d;
+  --border: #262d42;
+  --border-strong: #384056;
+  --text: #e7eaf3;
+  --text-dim: #9aa3b8;
   --accent: #6366f1;
-  --accent-hover: #7c7ff3;
+  --accent-hover: #818cf8;
   --accent-soft: rgba(99, 102, 241, 0.14);
+  --accent-grad: linear-gradient(135deg, #6366f1, #9333ea);
   --success: #34d399;
   --warning: #fbbf24;
   --danger: #f87171;
   --warning-bg: rgba(251, 191, 36, 0.12);
   --danger-bg: rgba(248, 113, 113, 0.12);
-  --radius: 10px;
-  --radius-sm: 6px;
-  --shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
   --mono: "Cascadia Code", "Consolas", "SFMono-Regular", monospace;
 }
 
-body.light {
-  --bg: #f4f5f9;
+:root.light {
+  --bg: #eef1f7;
   --bg-panel: #ffffff;
-  --bg-elev: #f0f1f7;
-  --border: #d9dce6;
-  --border-strong: #b9bfd0;
-  --text: #1c2030;
-  --text-dim: #5b6478;
+  --bg-elev: #f3f5fb;
+  --bg-hover: #e9ecf5;
+  --border: #dbe0ec;
+  --border-strong: #c3cadb;
+  --text: #1a2030;
+  --text-dim: #5b6578;
   --accent: #4f46e5;
   --accent-hover: #4338ca;
   --accent-soft: rgba(79, 70, 229, 0.1);
@@ -35,8 +45,15 @@ body.light {
   --warning: #b45309;
   --danger: #dc2626;
   --warning-bg: rgba(180, 83, 9, 0.1);
-  --danger-bg: rgba(220, 38, 38, 0.08);
-  --shadow: 0 4px 20px rgba(30, 32, 60, 0.1);
+  --danger-bg: rgba(220, 38, 38, 0.07);
+  --shadow: 0 6px 24px rgba(23, 26, 51, 0.12);
+  --shadow-sm: 0 2px 10px rgba(23, 26, 51, 0.08);
+}
+
+/* Backward-compatible alias for any code that toggled body.light. */
+body.light,
+body.light ~ * {
+  /* variables already cascade from :root.light */
 }
 
 * {
@@ -47,14 +64,15 @@ html,
 body {
   margin: 0;
   padding: 0;
-  height: 100%;
+  min-height: 100%;
 }
 
 body {
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
-  line-height: 1.5;
+  line-height: 1.55;
+  transition: background 0.2s ease, color 0.2s ease;
 }
 
 a {
@@ -62,20 +80,26 @@ a {
   text-decoration: none;
 }
 
+a:hover {
+  color: var(--accent-hover);
+}
+
 button {
   font-family: inherit;
   cursor: pointer;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--bg-elev);
   color: var(--text);
-  padding: 8px 14px;
+  padding: 9px 16px;
   border-radius: var(--radius-sm);
   font-size: 14px;
-  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+  font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease, box-shadow 0.15s ease;
 }
 
 button:hover {
-  background: var(--border);
+  background: var(--bg-hover);
+  border-color: var(--accent);
 }
 
 button:active {
@@ -91,6 +115,7 @@ button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: #fff;
+  box-shadow: 0 2px 10px var(--accent-soft);
 }
 
 button.primary:hover {
@@ -102,6 +127,11 @@ button.danger {
   background: var(--danger-bg);
   border-color: var(--danger);
   color: var(--danger);
+}
+
+button.danger:hover {
+  background: var(--danger);
+  color: #fff;
 }
 
 button.success {
@@ -119,7 +149,8 @@ textarea {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 9px 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 input:focus,
@@ -127,23 +158,49 @@ select:focus,
 textarea:focus {
   outline: none;
   border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 textarea {
   resize: vertical;
 }
 
+::selection {
+  background: var(--accent);
+  color: #fff;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 6px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-dim);
+}
+
 .card {
   background: var(--bg-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 20px 22px;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+
+.card:hover {
+  border-color: var(--border-strong);
 }
 
 .banner {
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  padding: 12px 16px;
+  padding: 13px 18px;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -186,11 +243,22 @@ textarea {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.6);
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 100;
+  animation: fade-in 0.15s ease;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal {
@@ -199,7 +267,19 @@ textarea {
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   width: min(480px, 92vw);
-  padding: 22px;
+  padding: 26px;
+  animation: pop-in 0.18s ease;
+}
+
+@keyframes pop-in {
+  from {
+    transform: scale(0.96);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
 }
 
 .modal h2 {
@@ -208,17 +288,29 @@ textarea {
 }
 
 .countdown-number {
-  font-size: 64px;
-  font-weight: 700;
+  font-size: 72px;
+  font-weight: 800;
   text-align: center;
   color: var(--accent);
-  margin: 16px 0;
+  margin: 18px 0 8px;
+  line-height: 1;
+  animation: pulse-count 1s ease-in-out infinite;
+}
+
+@keyframes pulse-count {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
 }
 
 .countdown-dots {
   text-align: center;
   color: var(--text-dim);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .mono {
@@ -229,7 +321,7 @@ textarea {
   display: inline-block;
   font-size: 12px;
   font-weight: 600;
-  padding: 2px 10px;
+  padding: 3px 11px;
   border-radius: 999px;
   letter-spacing: 0.3px;
 }

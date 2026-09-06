@@ -7,7 +7,12 @@ from sqlalchemy.orm import Session
 
 from backend.database import get_db
 from backend.models.conversation import Conversation
-from backend.schemas.settings import ConversationCreate, ConversationListItem, ConversationOut, ConversationUpdate
+from backend.schemas.settings import (
+    ConversationCreate,
+    ConversationListItem,
+    ConversationOut,
+    ConversationUpdate,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -17,7 +22,22 @@ router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 @router.get("", response_model=list[ConversationListItem])
 def list_conversations(db: Session = Depends(get_db)):
     items = db.query(Conversation).order_by(Conversation.created_at.desc()).all()
-    return items
+    result = []
+    for conv in items:
+        try:
+            count = len(json.loads(conv.suggestions_json or "[]"))
+        except json.JSONDecodeError:
+            count = 0
+        result.append(
+            ConversationListItem(
+                id=conv.id,
+                title=conv.title,
+                customer_label=conv.customer_label,
+                created_at=conv.created_at,
+                suggestions_count=count,
+            )
+        )
+    return result
 
 
 @router.post("", response_model=ConversationOut, status_code=201)

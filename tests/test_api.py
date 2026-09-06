@@ -74,6 +74,16 @@ def test_conversation_crud(client):
     assert client.get(f"/api/conversations/{cid}").status_code == 404
 
 
+def test_conversation_list_includes_suggestions_count(client):
+    created = client.post(
+        "/api/conversations",
+        json={"title": "Ship", "messages": "Customer: hi", "suggestions": ["A", "B", "C"]},
+    )
+    assert created.status_code == 201
+    listed = client.get("/api/conversations").json()
+    assert any(c["id"] == created.json()["id"] and c["suggestions_count"] == 3 for c in listed)
+
+
 def test_conversations_cannot_store_creds_fields(client):
     """Pydantic drops unknown fields; nothing like tokens/passwords is persisted."""
     res = client.post(

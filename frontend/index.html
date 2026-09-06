@@ -3,9 +3,47 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f1117" />
     <title>Chatflow Assistant</title>
+    <script>
+      // Apply saved theme before first paint to avoid a flash of the wrong theme.
+      try {
+        if (localStorage.getItem("chatflow-theme") === "light") {
+          document.documentElement.classList.add("light");
+        }
+      } catch (e) {}
+    </script>
     <link rel="stylesheet" href="/static/css/main.css" />
     <link rel="stylesheet" href="/static/css/dashboard.css" />
+    <style>
+      .feature-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 14px;
+        margin-top: 6px;
+      }
+      .feature {
+        background: var(--bg-elev);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 16px;
+      }
+      .feature strong {
+        display: block;
+        margin-bottom: 4px;
+        color: var(--accent);
+      }
+      .feature span {
+        color: var(--text-dim);
+        font-size: 13px;
+      }
+      .hero-actions {
+        display: flex;
+        gap: 12px;
+        margin-top: 18px;
+        flex-wrap: wrap;
+      }
+    </style>
   </head>
   <body>
     <div class="app-shell">
@@ -16,6 +54,7 @@
           <a href="/dashboard#conversations">Conversations</a>
           <a href="/dashboard#history">History</a>
           <a href="/dashboard#settings">Settings</a>
+          <a href="/dashboard#knowledge">Knowledge Base</a>
         </nav>
       </aside>
       <main class="main">
@@ -37,7 +76,17 @@
             The application never sends messages. Every message is reviewed and sent
             manually by you.
           </p>
-          <a href="/dashboard"><button class="primary">Open Dashboard →</button></a>
+          <div class="hero-actions">
+            <a href="/dashboard"><button class="primary">Open Dashboard →</button></a>
+            <a href="/dashboard#knowledge"><button>Configure Knowledge Base</button></a>
+          </div>
+        </div>
+
+        <div class="feature-grid">
+          <div class="feature"><strong>AI drafting</strong><span>Three distinct reply suggestions in the tone you pick.</span></div>
+          <div class="feature"><strong>Knowledge Base</strong><span>Train output with your own guidelines and examples.</span></div>
+          <div class="feature"><strong>Safe autotype</strong><span>Types into the focused field with countdown + ESC stop.</span></div>
+          <div class="feature"><strong>Local history</strong><span>Conversations and stats stored only on your machine.</span></div>
         </div>
 
         <div class="banner danger">

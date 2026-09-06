@@ -12,6 +12,7 @@ const atModal = {
   subtitle: null,
   countdown: null,
   status: null,
+  approveBox: null,
   cancelBtn: null,
   active: false,
   cancelled: false,
@@ -25,11 +26,13 @@ function initAutotype() {
   atModal.subtitle = document.getElementById("at-subtitle");
   atModal.countdown = document.getElementById("at-countdown");
   atModal.status = document.getElementById("at-status");
+  atModal.approveBox = document.getElementById("at-approve");
   atModal.cancelBtn = document.getElementById("at-cancel");
 
   atModal.cancelBtn.addEventListener("click", () => {
     atModal.cancelled = true;
     atModal.cancelledByUser = true;
+    hideAtApprove();
     showAtStatus("Cancelled. Nothing was typed.");
     closeAtModalSoon();
     // Also ask backend to abort any in-flight typing.
@@ -43,7 +46,16 @@ function openAtModal() {
   atModal.active = true;
   atModal.cancelled = false;
   atModal.cancelledByUser = false;
+  hideAtApprove();
   atModal.el.classList.remove("hidden");
+}
+
+function hideAtApprove() {
+  if (atModal.approveBox) atModal.approveBox.classList.add("hidden");
+}
+
+function showAtApprove() {
+  if (atModal.approveBox) atModal.approveBox.classList.remove("hidden");
 }
 
 function closeAtModalSoon(ms = 800) {
@@ -122,15 +134,21 @@ async function startAutotypeWithText(text) {
       method: "POST",
       body: { text, countdown_seconds: 0, interval },
     });
-    showAtStatus(res.message || "Text entered. Review it and manually send it if appropriate.");
-    showAtTitle("Done");
-    showAtSubtitle("Review the typed text, then send it manually if appropriate.");
     if (res.cancelled) {
+      hideAtApprove();
+      showAtTitle("Typing stopped");
+      showAtSubtitle("The text may be incomplete. Review the chat field before deciding.");
+      showAtStatus(res.message || "Typing stopped before it finished.");
       toast("Typing stopped — the text may be incomplete. Please review.", "warning");
     } else {
-      toast("Text entered. Review it and manually send it if appropriate.", "ok", 6000);
+      showAtTitle("Typed — awaiting your approval to send");
+      showAtSubtitle("The message is now in the chat field and ready for review.");
+      showAtStatus("It was NOT sent automatically.");
+      showAtApprove();
+      toast("Message typed into the chat — awaiting your approval to send.", "ok", 8000);
     }
   } catch (e) {
+    hideAtApprove();
     showAtStatus(e.message);
     showAtTitle("Autotype error");
     showAtSubtitle("Nothing was sent. Review the error below.");

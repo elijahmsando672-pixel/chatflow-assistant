@@ -21,6 +21,7 @@ text field.
 - [Running the application](#running-the-application)
 - [Environment variables](#environment-variables)
 - [How AI generation works](#how-ai-generation-works)
+- [Training the AI (Knowledge Base)](#training-the-ai-knowledge-base)
 - [How human review works](#how-human-review-works)
 - [How autotyping works](#how-autotyping-works)
 - [Safety limitations](#safety-limitations)
@@ -42,6 +43,12 @@ Key features:
 
 - AI reply generation (OpenAI API) for six tones: Friendly, Casual,
   Professional, Warm, Short, Conversational.
+- **Training knowledge base**: store your own guidelines and example replies so
+  every AI suggestion follows how *you* want to sound (a ready-made
+  "Cloudworker freelancer" profile is included).
+- **Choose any AI model**: pick from a list of popular models (or type any model
+  name) in Settings — the choice is applied to every generation and shown in the
+  dashboard.
 - Editable suggestion cards with live character/word counters.
 - Human review gate displayed on every suggestion.
 - Repetition detection (similarity checker).
@@ -123,7 +130,7 @@ See `.env.example`. Values used by the backend:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OPENAI_API_KEY` | — | OpenAI API key (never committed). |
-| `OPENAI_MODEL` | `gpt-4o-mini` | Model used for generation. |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Default model used for generation (override anytime in Settings → AI model). |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | Override for compatible providers. |
 | `DATABASE_URL` | `sqlite:///./chatflow.db` | Local database. |
 | `CORS_ORIGINS` | localhost:8000 | Comma-separated allowed origins. |
@@ -147,6 +154,32 @@ See `.env.example`. Values used by the backend:
 
 Generation is **read-only**: the API never queues, submits, or sends anything.
 
+## Training the AI (Knowledge Base)
+
+The **Knowledge Base** page (under "Knowledge Base" in the sidebar, or
+`/dashboard#knowledge`) lets you *train* the AI to reply the way a
+Cloudworker freelancer would, without ML fine-tuning:
+
+- **Instructions / Guidelines** — free-form rules the AI must follow for every
+  suggestion (tone, values, what to do/avoid, how to handle common situations).
+- **Example replies** — paste `conversation → ideal reply` pairs the AI uses as
+  a style reference (few-shot prompting).
+- **Enable / disable** toggle — turn your training content on or off per-session.
+- **Reset to Cloudworker defaults** — restores the included freelancer profile.
+
+The bundled **Cloudworker Freelancer** profile already covers common support
+scenarios: order/shipping updates, refunds & disputes, product compatibility,
+"how do I" walkthroughs, escalations to a team lead, and a hard guard against
+ever soliciting passwords, card numbers, CVVs or verification codes.
+
+Every generation, improvement, and alternative request injects your active
+knowledge base into the prompt, so suggestions stay aligned with how you want
+to communicate. It is stored **locally in SQLite** and contains no credentials,
+tokens, or platform account data.
+
+> **Note:** this is instruction/example "training" (in-context learning), not
+> model fine-tuning. It is instant, safe, and fully editable by you.
+
 ## How human review works
 
 - Every suggestion card shows the badge **AI GENERATED — REVIEW BEFORE SENDING**.
@@ -163,13 +196,17 @@ Select a reply → edit/review it → click "Type Into Chat"
      → 5-second visible countdown
      → operator clicks into the target text field
      → PyAutoGUI types the approved text into the focused field
-     → operator reviews it
+     → modal shows "AWAITING YOUR APPROVAL" (nothing was sent)
+     → operator reviews it in the chat field
      → operator manually clicks Send (the app never does)
 ```
 
 Guarantees:
 
 - **Visible countdown** with a live number and Cancel button.
+- **Post-type approval checkpoint** — after typing, the modal switches to an
+  "AWAITING YOUR APPROVAL" state: the app confirms nothing was sent and reminds
+  you to press Send yourself.
 - **ESC emergency stop** — detected both by the browser (when focused) and by
   the backend via the Windows global key state (`GetAsyncKeyState`), so ESC
   works even after you switch focus to another window.
@@ -216,6 +253,7 @@ and ESC stop. PyAutoGUI is **mocked** — tests never touch a real keyboard.
 | GET/POST | `/api/conversations` | List / create saved conversations. |
 | GET/PUT/DELETE | `/api/conversations/{id}` | Read / update / delete saved conversation. |
 | GET/PUT | `/api/settings` | Read / update application settings. |
+| GET/PUT | `/api/knowledge` | Read / update the training knowledge base. |
 | POST | `/api/autotype/start` | Coordinated countdown + type (blocks). |
 | POST | `/api/autotype/type` | Immediate type into focused field. |
 | POST | `/api/autotype/cancel` | Request cancellation. |
@@ -231,11 +269,11 @@ chatflow-assistant/
 │   ├── main.py               # FastAPI app, lifespan, static serving
 │   ├── config.py             # pydantic-settings (reads .env)
 │   ├── database.py           # SQLAlchemy engine/session
-│   ├── models/               # Conversation, Message, Settings
+│   ├── models/               # Conversation, Message, Settings, KnowledgeBase
 │   ├── schemas/              # Pydantic request/response models
-│   ├── routes/               # chat, conversations, settings, autotype
+│   ├── routes/               # chat, conversations, settings, knowledge, autotype
 │   └── services/
-│       ├── ai_service.py     # provider-agnostic AI abstraction
+│       ├── ai_service.py     # provider-agnostic AI abstraction (+ KB injection)
 │       ├── reply_checker.py  # rule-based reply quality checks
 │       ├── similarity.py     # repetition detection
 │       └── autotype_service.py  # PyAutoGUI typing + ESC polling

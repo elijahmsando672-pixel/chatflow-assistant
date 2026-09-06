@@ -58,15 +58,25 @@ function setActiveNav(section) {
 }
 
 function showSection(name) {
-  ["dashboard", "conversations", "history", "settings"].forEach((s) => {
+  ["dashboard", "conversations", "history", "settings", "knowledge"].forEach((s) => {
     const sec = document.getElementById(`section-${s}`);
     if (sec) sec.classList.toggle("hidden", s !== name);
   });
   setActiveNav(name);
 }
 
+const THEME_KEY = "chatflow-theme";
+
 function applyTheme(theme) {
-  document.body.classList.toggle("light", theme === "light");
+  const light = theme === "light";
+  const root = document.documentElement;
+  root.classList.toggle("light", light);
+  document.body.classList.toggle("light", light);
+  try {
+    localStorage.setItem(THEME_KEY, light ? "light" : "dark");
+  } catch {
+    /* ignore */
+  }
 }
 
 async function loadSettings(apply = true) {
@@ -80,20 +90,20 @@ async function loadSettings(apply = true) {
   }
 }
 
-async function loadStats() {
-  try {
-    const convs = await api("/api/conversations");
-    const el = document.getElementById("stat-conv");
-    if (el) el.textContent = convs.length;
-    const sugg = document.getElementById("stat-sugg");
-    if (sugg) sugg.textContent = convs.reduce((n, c) => n + (c.suggestions_count || 0), 0);
-  } catch {
-    /* ignore */
+function setThemeMeta(theme) {
+  let m = document.querySelector('meta[name="theme-color"]');
+  if (!m) {
+    m = document.createElement("meta");
+    m.name = "theme-color";
+    document.head.appendChild(m);
   }
+  m.content = theme === "light" ? "#f4f5f9" : "#0f1117";
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
-  loadSettings();
+  loadSettings().then((s) => {
+    if (s) setThemeMeta(s.theme);
+  });
   const init = window.initApp;
   if (typeof init === "function") init();
 });

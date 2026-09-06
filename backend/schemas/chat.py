@@ -56,6 +56,7 @@ class GenerateResponse(BaseModel):
     warnings: list[str]
     char_count: int
     word_count: int
+    model: str = "gpt-4o-mini"
 
 
 class ImproveResponse(BaseModel):

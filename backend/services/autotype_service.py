@@ -143,7 +143,7 @@ class AutotypeCoordinator:
             completed=True,
             cancelled=False,
             chars_typed=len(text),
-            message="Text entered. Review it and manually send it if appropriate.",
+            message="Text entered and awaiting your approval - it was NOT sent. Review it, then manually press Send.",
         )
 
 

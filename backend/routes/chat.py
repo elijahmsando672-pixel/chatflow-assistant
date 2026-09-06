@@ -16,7 +16,7 @@ from backend.schemas.chat import (
     ReplyCheckRequest,
     ReplyCheckResult,
 )
-from backend.services.ai_service import AIError, create_ai_service
+from backend.services.ai_service import AIError, _current_model, create_ai_service
 from backend.services.reply_checker import check_reply
 from backend.services.similarity import find_most_similar
 
@@ -60,6 +60,7 @@ def generate_replies(payload: ChatContext, db: Session = Depends(get_db)):
         warnings=list(dict.fromkeys(warnings)),
         char_count=_char_count(suggestions[0]) if suggestions else 0,
         word_count=_word_count(suggestions[0]) if suggestions else 0,
+        model=_current_model(ai_service.settings),
     )
 
 

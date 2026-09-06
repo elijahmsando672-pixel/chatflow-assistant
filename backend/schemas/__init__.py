@@ -17,6 +17,7 @@ from backend.schemas.settings import (
     SettingsUpdate,
     TONES,
 )
+from backend.schemas.knowledge_base import KnowledgeBaseOut, KnowledgeBaseUpdate
 
 __all__ = [
     "ChatContext",
@@ -33,5 +34,7 @@ __all__ = [
     "SettingsOut",
     "SettingsUpdate",
     "AutotypeStart",
+    "KnowledgeBaseOut",
+    "KnowledgeBaseUpdate",
     "TONES",
 ]

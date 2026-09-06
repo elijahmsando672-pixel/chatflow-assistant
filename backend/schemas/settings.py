@@ -40,6 +40,7 @@ class ConversationListItem(BaseModel):
     title: str
     customer_label: str
     created_at: datetime
+    suggestions_count: int = 0
 
 
 class SettingsUpdate(BaseModel):
