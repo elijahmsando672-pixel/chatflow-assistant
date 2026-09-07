@@ -35,11 +35,38 @@ function initAutotype() {
     hideAtApprove();
     showAtStatus("Cancelled. Nothing was typed.");
     closeAtModalSoon();
-    // Also ask backend to abort any in-flight typing.
-    fetch("/api/autotype/cancel", { method: "POST" }).catch(() => {});
+    // Also ask backend/agent to abort any in-flight typing.
+    autotypeFetch("/api/autotype/cancel", { method: "POST" }).catch(() => {});
   });
 
   window.startAutotypeWithText = startAutotypeWithText;
+}
+
+// In "agent" deployment mode the dashboard talks to the local Windows autotype
+// agent; otherwise it talks to the same-origin backend (/api/autotype/*).
+function isAgentMode() {
+  return !!(window.CHATFLOW_CONFIG && window.CHATFLOW_CONFIG.autotype_mode === "agent");
+}
+
+function autotypeUrl(path) {
+  if (isAgentMode()) {
+    const base = ((window.CHATFLOW_AGENT_URL || "http://127.0.0.1:8799") || "").replace(/\/$/, "");
+    return `${base}${path}`;
+  }
+  return `${API_BASE}${path}`;
+}
+
+function autotypeFetch(path, options = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (isAgentMode()) {
+    const key = (window.CHATFLOW_AGENT_KEY || "").trim();
+    if (key) headers["X-API-Key"] = key;
+  }
+  return fetch(autotypeUrl(path), {
+    method: options.method || "GET",
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
 }
 
 function openAtModal() {
@@ -77,7 +104,7 @@ function showAtSubtitle(text) {
   if (atModal.subtitle) atModal.subtitle.textContent = text;
 }
 
-async function startAutotypeWithText(text) {
+async function startAutotypeWithText(text, approval) {
   const settings = await loadSettings(false);
   if (!settings || !settings.autotype_enabled) {
     toast(
@@ -88,13 +115,16 @@ async function startAutotypeWithText(text) {
     return;
   }
 
+  // Explicit human approval for flagged/warned content (0 for ALLOW/safe items).
+  const approved = !!(approval && approval.approved);
+
   // Immediate emergency stop while modal open (covers countdown + typing).
   atModal.eskeydownHandler = (e) => {
     if (e.key === "Escape" && atModal.active) {
       atModal.cancelled = true;
       atModal.cancelledByUser = true;
       showAtStatus("ESC pressed. Stopped.");
-      fetch("/api/autotype/cancel", { method: "POST" }).catch(() => {});
+      autotypeFetch("/api/autotype/cancel", { method: "POST" }).catch(() => {});
       closeAtModalSoon();
     }
   };
@@ -130,15 +160,19 @@ async function startAutotypeWithText(text) {
   atModal.cancelBtn.classList.add("hidden");
 
   try {
-    const res = await api("/api/autotype/type", {
+    const res = await autotypeFetch("/api/autotype/type", {
       method: "POST",
-      body: { text, countdown_seconds: 0, interval },
+      body: { text, countdown_seconds: 0, interval, approved },
     });
-    if (res.cancelled) {
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(payload.detail || `Request failed (${res.status})`);
+    }
+    if (payload.cancelled) {
       hideAtApprove();
       showAtTitle("Typing stopped");
       showAtSubtitle("The text may be incomplete. Review the chat field before deciding.");
-      showAtStatus(res.message || "Typing stopped before it finished.");
+      showAtStatus(payload.message || "Typing stopped before it finished.");
       toast("Typing stopped — the text may be incomplete. Please review.", "warning");
     } else {
       showAtTitle("Typed — awaiting your approval to send");

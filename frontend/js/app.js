@@ -1,15 +1,46 @@
 /* Chatflow Assistant — shared app utilities, API client, navigation. */
 "use strict";
 
-const API_BASE = "";
+// The dashboard is normally served same-origin, but a cloud-deployed instance
+// can override the API base by defining window.CHATFLOW_API_BASE before this
+// script loads (or window.CHATFLOW_CONFIG.api_base after /api/config is read).
+const API_BASE =
+  (window.CHATFLOW_API_BASE && window.CHATFLOW_API_BASE.replace(/\/$/, "")) ||
+  (window.CHATFLOW_CONFIG && window.CHATFLOW_CONFIG.api_base) ||
+  "";
+
+const API_KEY_STORAGE = "chatflow_api_key";
+
+function getApiKey() {
+  return (
+    (window.CHATFLOW_API_KEY || "").trim() ||
+    (localStorage.getItem(API_KEY_STORAGE) || "").trim()
+  );
+}
 
 async function api(path, options = {}) {
-  const opts = {
-    method: options.method || "GET",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  const run = (key) => {
+    const headers = { "Content-Type": "application/json", ...(options.headers || {}) };
+    const keyVal = (key || getApiKey()).trim();
+    if (keyVal) headers["X-API-Key"] = keyVal;
+    return fetch(`${API_BASE}${path}`, {
+      method: options.method || "GET",
+      headers,
+      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+    });
   };
-  const res = await fetch(`${API_BASE}${path}`, opts);
+
+  let res = await run();
+  if (res.status === 401 && !getApiKey()) {
+    // The backend requires an API key and we do not have one yet: ask once.
+    const entered = window.prompt("Enter the MessageMate server access key:");
+    if (entered && entered.trim()) {
+      localStorage.setItem(API_KEY_STORAGE, entered.trim());
+      window.CHATFLOW_API_KEY = entered.trim();
+      res = await run();
+    }
+  }
+
   let data = null;
   const text = await res.text();
   if (text) {

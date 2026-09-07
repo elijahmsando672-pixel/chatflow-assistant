@@ -38,15 +38,16 @@ def clean_settings():
     from backend.models.knowledge_base import KnowledgeBase
     from backend.models.writing_profile import WritingProfile
     from backend.models.conversation import Conversation
+    from backend.models.moderation import ModerationRecord
 
     with SessionLocal() as db:
-        for model in (Conversation, KnowledgeBase, WritingProfile, Settings):
+        for model in (Conversation, KnowledgeBase, WritingProfile, Settings, ModerationRecord):
             for row in db.query(model).all():
                 db.delete(row)
             db.commit()
     yield
     with SessionLocal() as db:
-        for model in (Conversation, KnowledgeBase, WritingProfile, Settings):
+        for model in (Conversation, KnowledgeBase, WritingProfile, Settings, ModerationRecord):
             for row in db.query(model).all():
                 db.delete(row)
             db.commit()

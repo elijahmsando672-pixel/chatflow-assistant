@@ -21,9 +21,11 @@ text field.
 - [Running the application](#running-the-application)
 - [Environment variables](#environment-variables)
 - [How AI generation works](#how-ai-generation-works)
+- [Content moderation](#content-moderation)
 - [Training the AI (Knowledge Base)](#training-the-ai-knowledge-base)
 - [How human review works](#how-human-review-works)
 - [How autotyping works](#how-autotyping-works)
+- [Deployment (cloud backend + local agent)](#deployment-cloud-backend--local-agent)
 - [Safety limitations](#safety-limitations)
 - [Testing](#testing)
 - [API endpoints](#api-endpoints)
@@ -144,6 +146,14 @@ See `.env.example`. Values used by the backend:
 | `DEFAULT_TYPING_INTERVAL` | `0.01` | Keystroke delay during autotype. |
 | `AUTOTYPE_ENABLED` | `false` | Autotype is off until enabled in Settings. |
 | `THEME` | `dark` | Default UI theme. |
+| `AUTOTYPE_MODE` | `local` | `local` (PyAutoGUI in this process) or `agent` (delegated to `local_agent/`). |
+| `AGENT_CALLBACK_URL` | — | (agent mode) Server → agent address, e.g. `http://127.0.0.1:8799`. |
+| `AGENT_PUBLIC_URL` | `http://127.0.0.1:8799` | (agent mode) Address the browser dashboard uses to reach the agent. |
+| `AUTH_REQUIRED` | `false` | Require `X-API-Key` on all `/api/*` (except health/config). |
+| `API_KEY` | — | The shared key used when `AUTH_REQUIRED=true`. |
+| `RATE_LIMIT_REQUESTS` | `0` | Per-IP request cap per window; `0` disables. |
+| `RATE_LIMIT_WINDOW_SECONDS` | `60` | Rate-limit window length. |
+| `PUBLIC_API_BASE` | — | Public API base advertised via `/api/config`. |
 
 ## How AI generation works
 
@@ -168,6 +178,34 @@ heuristic writing-quality aid, clearly not scientifically validated).
 
 Generation and improvement are **read-only**: the API never queues, submits, or
 sends anything.
+
+## Content moderation
+
+A built-in rule-based **safety classifier** (`backend/services/moderation.py`)
+runs before and after every AI interaction:
+
+- **Before generation** — the incoming conversation context is classified. If it
+  is `BLOCK`ed (e.g. explicit requests, minor-safety, non-consensual, threats,
+  violence), the model is **never called** and the API returns `blocked: true`
+  with a manual-review message.
+- **After generation** — every generated, improved, and edited reply is
+  classified, and the verdict (`SAFE / SEXUAL / EXPLICIT_SEXUAL /
+  SEXUAL_HARASSMENT / NON_CONSENSUAL_SEXUAL / MINOR_SAFETY / VIOLENCE /
+  SELF_HARM / HATE / THREAT / OTHER_UNSAFE`) is returned alongside the text.
+- **In the UI** — each suggestion card shows a colored badge and disables
+  Copy/Type for `WARN`/`HUMAN_REVIEW` content until you click **✔ Approve**.
+  `BLOCK`ed suggestions can never be copied or typed. Editing a reply resets
+  approval and re-checks it.
+- **Before typing** — the autotype pipeline refuses `BLOCK` content outright and
+  refuses `WARN`/`HUMAN_REVIEW` content unless explicitly approved.
+- **Stored locally** — verdicts are saved with conversation history (SQLite) so
+  you can audit what was flagged.
+- **Fails closed** — if the classifier ever errors, content is treated as
+  `HUMAN_REVIEW` (never silently allowed).
+
+The classifier is intentionally conservative about false positives: neutral
+contexts (education, medical, art, dictionaries…) and protective/refusal
+messages are not blocked.
 
 ## Training the AI (Knowledge Base & Writing Profiles)
 
@@ -235,6 +273,96 @@ Guarantees:
   interacts with any specific platform.
 - Autotype must be **explicitly enabled** in Settings before it works at all.
 - Countdown duration and typing interval are configurable.
+- **Deployment modes**: `AUTOTYPE_MODE=local` keeps PyAutoGUI in this process
+  (development); `AUTOTYPE_MODE=agent` delegates typing to the local Windows
+  agent (`local_agent/`) — see below.
+
+## Deployment (cloud backend + local agent)
+
+The project is deliberately split for production:
+
+```
+                    INTERNET
+                       │
+                       ▼
+              ┌─────────────────┐
+              │  Cloud Backend  │   FastAPI + AI + moderation + SQL
+              │  (Railway/Render)│  PostgreSQL via DATABASE_URL
+              └────────┬────────┘
+                       │  HTTPS  (X-API-Key auth, rate limited)
+                       ▼
+              ┌─────────────────┐
+              │  User's Windows │   local_agent/ — the ONLY PyAutoGUI
+              │    Computer     │   ESC emergency stop + countdown live here
+              └────────┬────────┘
+                       ▼
+                Focused text box
+```
+
+**Why:** a cloud server has no desktop environment and cannot type into your
+PC. PyAutoGUI, the ESC emergency stop, and the countdown must stay on your
+Windows machine. The cloud never runs PyAutoGUI.
+
+### Cloud (Railway or Render)
+
+1. Push to GitHub, then create a service from the repo.
+   - **Railway**: pick the Dockerfile (`railway.json` included).
+   - **Render**: use a Blueprint from `render.yaml`, or a Web Service with
+     build command `pip install -r requirements-cloud.txt` and start command
+     `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`.
+2. Add a **PostgreSQL** database and set `DATABASE_URL` to its connection
+   string. (SQLite is fine for local development; use Postgres in production
+   because Render/Railway filesystems are ephemeral.)
+3. Set environment variables:
+   - `OPENAI_API_KEY`
+   - `AUTH_REQUIRED=true` and `API_KEY=<a long random secret>`
+   - `AUTOTYPE_MODE=agent`
+   - `AGENT_CALLBACK_URL=http://127.0.0.1:8799` (server → agent)
+   - `AGENT_PUBLIC_URL=http://127.0.0.1:8799` (browser → agent)
+   - `CORS_ORIGINS` to include your dashboard origin(s)
+   - optional `RATE_LIMIT_REQUESTS` (e.g. 120/min) and `PUBLIC_API_BASE`
+4. The `/api/health` endpoint is the health check.
+
+### Local Windows agent
+
+See [`local_agent/README.md`](local_agent/README.md). In short:
+
+```powershell
+python -m pip install -r .\local_agent\requirements-agent.txt
+$env:CHATFLOW_API_URL = "https://your-app.onrender.com"
+$env:CHATFLOW_API_KEY = "your-cloud-api-key"
+python -m local_agent.app            # listens on 127.0.0.1:8799
+```
+
+The agent re-verifies every text against the cloud moderation endpoint before
+typing (fails closed if the cloud is unreachable), then types into the focused
+field with ESC as an emergency stop.
+
+### Security properties
+
+- The OpenAI key is only in the cloud server's environment — never in the
+  browser, never in the agent.
+- All `/api/*` requests (except `/api/health` and `/api/config`) require the
+  `X-API-Key` header when `AUTH_REQUIRED=true`. The dashboard stores the key in
+  the browser (localStorage) and retries once with a prompt on 401.
+- In-memory rate limiting can be enabled per-IP for the public API.
+- HTTPS is terminated by the platform (Render/Railway) and the app trusts
+  proxy headers (`--proxy-headers`).
+
+Guarantees:
+
+- **Visible countdown** with a live number and Cancel button.
+- **Post-type approval checkpoint** — after typing, the modal switches to an
+  "AWAITING YOUR APPROVAL" state: the app confirms nothing was sent and reminds
+  you to press Send yourself.
+- **ESC emergency stop** — detected both by the browser (when focused) and by
+  the backend via the Windows global key state (`GetAsyncKeyState`), so ESC
+  works even after you switch focus to another window.
+- Never presses Enter. Never clicks. Never submits a form. Never touches a Send
+  button. Never selects or navigates browser windows. Never detects or
+  interacts with any specific platform.
+- Autotype must be **explicitly enabled** in Settings before it works at all.
+- Countdown duration and typing interval are configurable.
 
 ## Safety limitations
 
@@ -258,8 +386,9 @@ python -m pytest tests/ -v
 ```
 
 Tests cover AI service validation/error handling, similarity math, the full API
-(chat, conversations CRUD, settings, autotype gating), and autotype cancellation
-and ESC stop. PyAutoGUI is **mocked** — tests never touch a real keyboard.
+(chat, conversations CRUD, settings, autotype gating, moderation), the content
+classifier, the auth/rate-limit gates, and autotype cancellation and ESC stop.
+PyAutoGUI is **mocked** — tests never touch a real keyboard.
 
 ## API endpoints
 
@@ -268,9 +397,10 @@ and ESC stop. PyAutoGUI is **mocked** — tests never touch a real keyboard.
 | GET | `/` | Landing page (frontend). |
 | GET | `/dashboard` | Main dashboard (frontend). |
 | GET | `/api/health` | Service health. |
+| GET | `/api/config` | Public client config (auth mode, autotype mode, agent URL). |
 | POST | `/api/chat/generate` | Generate reply suggestions from context (tone + length + modifier). |
 | POST | `/api/chat/improve` | Improve / rewrite a single reply (mode + tone). |
-| POST | `/api/chat/check` | Rule-based quality + similarity check. |
+| POST | `/api/chat/check` | Rule-based quality + similarity check (+ moderation). |
 | GET/POST | `/api/conversations` | List / create saved conversations. |
 | GET | `/api/conversations/search` | Search conversations by title/messages. |
 | GET/PUT/DELETE | `/api/conversations/{id}` | Read / update / delete saved conversation. |
@@ -289,6 +419,9 @@ and ESC stop. PyAutoGUI is **mocked** — tests never touch a real keyboard.
 | POST | `/api/autotype/type` | Immediate type into focused field. |
 | POST | `/api/autotype/cancel` | Request cancellation. |
 | GET | `/api/autotype/status` | Current autotype state. |
+| POST | `/api/moderation/check` | Classify a piece of text (category/severity/action). |
+| GET | `/api/moderation` | List stored moderation records. |
+| GET | `/api/moderation/conversations/{id}` | Moderation records for a conversation. |
 
 There is intentionally **no** `/api/send`, **no** `/api/auto-send`, and **no**
 `/api/submit-message`.
@@ -302,21 +435,32 @@ chatflow-assistant/
 │   ├── config.py             # pydantic-settings (reads .env)
 │   ├── database.py           # SQLAlchemy engine/session
 │   ├── migrations.py         # lightweight idempotent column migrations
-│   ├── models/               # Conversation, Message, Settings, KnowledgeBase, WritingProfile
+│   ├── security.py           # API-key auth + rate limiting
+│   ├── models/               # Conversation, Message, Settings, KnowledgeBase, WritingProfile, ModerationRecord
 │   ├── schemas/              # Pydantic request/response models
-│   ├── routes/               # chat, conversations, settings, knowledge, profiles, autotype
+│   ├── routes/               # chat, conversations, settings, knowledge, profiles, autotype, moderation
 │   └── services/
 │       ├── ai_service.py     # provider-agnostic AI abstraction (+ KB injection)
 │       ├── reply_checker.py  # rule-based reply quality checks + scoring
 │       ├── similarity.py     # repetition detection
+│       ├── moderation.py     # content-safety classifier (context-aware)
 │       └── autotype_service.py  # PyAutoGUI typing + ESC polling
 ├── frontend/
 │   ├── index.html            # landing page
 │   ├── dashboard.html        # main app
 │   ├── css/main.css, dashboard.css
 │   └── js/app.js, chat.js, history.js, autotype.js
+├── local_agent/              # deploy on the operator's PC ONLY (PyAutoGUI lives here)
+│   ├── app.py                # local typing agent, re-verifies with the cloud
+│   ├── requirements-agent.txt
+│   └── run_agent.bat
 ├── tests/                    # pytest suite (PyAutoGUI mocked)
-├── requirements.txt
+├── requirements.txt          # local/all-in-one
+├── requirements-cloud.txt    # cloud image (NO PyAutoGUI, includes psycopg)
+├── Dockerfile                # cloud image
+├── render.yaml               # Render Blueprint
+├── railway.json              # Railway config
+├── Procfile                  # Render buildpack start command
 ├── run.py                    # dev launcher
 └── .env.example
 ```
@@ -338,7 +482,16 @@ trace.
 clicks into windows. If ESC is stuck, press ESC once to reset state.
 
 **`ImportError: No module named pyautogui`** — Re-run `pip install -r
-requirements.txt`. On Windows PyAutoGUI needs no extra drivers.
+requirements.txt`. On Windows PyAutoGUI needs no extra drivers. (The cloud image
+uses `requirements-cloud.txt` and does **not** need PyAutoGUI.)
+
+**`401 Invalid or missing API key`** — Set `AUTH_REQUIRED=false` (dev) or set
+`API_KEY` and send it as `X-API-Key` (the dashboard prompts you once and stores
+it in localStorage).
+
+**`502 The local autotype agent is unreachable`** — In `AUTOTYPE_MODE=agent`
+the backend forwards typing to your PC. Start the agent (`python -m
+local_agent.app`) and confirm `AGENT_CALLBACK_URL` points at it.
 
 **Port already in use** — `python run.py --port 9000`.
 

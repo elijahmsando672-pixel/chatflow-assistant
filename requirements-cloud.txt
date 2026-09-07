@@ -1,0 +1,11 @@
+# Cloud-only dependencies. NO PyAutoGUI here: the cloud API never types.
+# PyAutoGUI lives only in local_agent/requirements-agent.txt.
+fastapi>=0.115,<1.0
+uvicorn[standard]>=0.34
+pydantic>=2.10
+pydantic-settings>=2.7
+SQLAlchemy>=2.0.38
+python-dotenv>=1.0.1
+openai>=1.63
+httpx>=0.28
+psycopg[binary]>=3.2

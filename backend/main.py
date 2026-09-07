@@ -64,3 +64,21 @@ def dashboard() -> FileResponse:
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok", "app": settings.app_name, "version": settings.version}
+
+
+@app.get("/api/config")
+def public_config() -> dict:
+    """Public, unauthenticated client configuration.
+
+    In agent mode the browser dashboard needs to know where the local autotype
+    agent lives and how the backend is authenticated, without exposing secrets.
+    """
+    return {
+        "app": settings.app_name,
+        "version": settings.version,
+        "auth_required": settings.auth_required,
+        "autotype_mode": settings.autotype_mode,
+        "agent_url": settings.agent_public_url,
+        "api_base": settings.public_api_base,
+        "health_check_path": "/api/health",
+    }

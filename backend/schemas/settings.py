@@ -5,6 +5,7 @@ from typing import Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.schemas.chat import TONES
+from backend.schemas.moderation import ModerationRecordOut
 
 THEME_MODES = ["dark", "light", "system"]
 RESPONSE_LENGTHS = ["Short", "Medium", "Long"]
@@ -35,6 +36,7 @@ class ConversationOut(BaseModel):
     messages: str
     suggestions: list[str]
     created_at: datetime
+    moderation_results: list[ModerationRecordOut] = Field(default_factory=list)
 
 
 class ConversationListItem(BaseModel):
@@ -87,3 +89,4 @@ class AutotypeStart(BaseModel):
     text: str = Field(..., max_length=12000)
     interval: float = Field(default=0.01, ge=0.0, le=5.0)
     countdown_seconds: int = Field(default=5, ge=0, le=30)
+    approved: bool = Field(default=False, description="Explicit human approval for flagged content.")

@@ -21,6 +21,22 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
 
+    # Deployment topology: "local" = PyAutoGUI runs in this process (dev);
+    # "agent" = cloud API, typing is delegated to the local Windows agent.
+    autotype_mode: str = "local"
+    agent_callback_url: str = ""
+    agent_public_url: str = "http://127.0.0.1:8799"
+    public_api_base: str = ""
+
+    # Auth. When auth_required is true, every /api/* request (except /api/health
+    # and /api/config) must send the API key via `X-API-Key` or Bearer header.
+    api_key: str = ""
+    auth_required: bool = False
+
+    # Rate limiting (simple in-memory sliding window). <=0 disables it.
+    rate_limit_requests: int = 0
+    rate_limit_window_seconds: int = 60
+
     # OpenAI
     openai_api_key: str = ""
     openai_model: str = "gpt-4o-mini"

@@ -3,6 +3,8 @@ from typing import Optional, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from backend.schemas.moderation import ModerationResult
+
 TONES = [
     "Natural",
     "Friendly",
@@ -106,6 +108,7 @@ class ReplyCheckResult(BaseModel):
     similarity_score: float
     score: str = "Good"
     passes: bool
+    moderation: ModerationResult | None = None
 
 
 class GenerateResponse(BaseModel):
@@ -114,12 +117,17 @@ class GenerateResponse(BaseModel):
     char_count: int
     word_count: int
     model: str = "gpt-4o-mini"
+    context_moderation: ModerationResult | None = None
+    reply_moderations: list[ModerationResult] = Field(default_factory=list)
+    blocked: bool = False
+    blocked_message: str = ""
 
 
 class ImproveResponse(BaseModel):
     reply: str
     char_count: int
     word_count: int
+    moderation: ModerationResult | None = None
 
 
 class SuggestionSave(BaseModel):

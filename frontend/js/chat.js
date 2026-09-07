@@ -8,7 +8,14 @@ const chatState = {
   responseLength: "Medium",
   modifier: "none",
   similarityWarningCount: 0,
+  replyModerations: [],
+  contextModeration: null,
+  blocked: false,
+  blocked_message: "",
 };
+
+const MODERATION_BLOCK_MESSAGE =
+  "MessageMate detected potentially unsafe content. Review the conversation manually before responding.";
 
 const IMPROVE_MODES = [
   { value: "", label: "Custom instruction…" },
@@ -31,6 +38,20 @@ function initChat() {
   const modifierSelect = document.getElementById("modifier-select");
   const saveBtn = document.getElementById("btn-save-conversation");
   const clearBtn = document.getElementById("btn-clear");
+
+  // Deployment config (auth mode, autotype mode, local agent URL).
+  api("/api/config")
+    .then((cfg) => {
+      if (!cfg) return;
+      window.CHATFLOW_CONFIG = {
+        autotype_mode: cfg.autotype_mode || "local",
+        api_base: cfg.api_base || "",
+      };
+      if (cfg.agent_url) {
+        window.CHATFLOW_AGENT_URL = cfg.agent_url;
+      }
+    })
+    .catch(() => {});
 
   loadSettings().then((s) => {
     if (s) {
@@ -111,9 +132,23 @@ async function generateReplies() {
         suggestion_count: 3,
       },
     });
-    chatState.suggestions = data.suggestions;
+    chatState.suggestions = data.suggestions || [];
+    chatState.replyModerations = data.reply_moderations || [];
+    chatState.contextModeration = data.context_moderation || null;
+    chatState.blocked = !!data.blocked;
+    chatState.blocked_message = data.blocked_message || "";
+
     const wordings = data.warnings || [];
     chatState.similarityWarningCount += wordings.filter((w) => w.includes("Similar wording")).length;
+
+    renderModerationBanner();
+    if (chatState.blocked) {
+      document.getElementById("suggestions-section").classList.add("hidden");
+      status.textContent = "Generation paused by content-safety review. Nothing was drafted.";
+      toast(chatState.blocked_message || MODERATION_BLOCK_MESSAGE, "error", 7000);
+      return;
+    }
+
     renderSuggestions();
     if (wordings.length) {
       toast(wordings[0], "warning", 5000);
@@ -131,6 +166,20 @@ async function generateReplies() {
   }
 }
 
+function renderModerationBanner() {
+  const banner = document.getElementById("moderation-banner");
+  if (!banner) return;
+  banner.classList.add("hidden");
+  banner.innerHTML = "";
+  if (chatState.blocked && chatState.contextModeration) {
+    banner.classList.remove("hidden");
+    banner.innerHTML =
+      `<div>🛑 ${escapeHtml(chatState.blocked_message || MODERATION_BLOCK_MESSAGE)}</div>` +
+      `<div class="fine">The conversation was not auto-drafted or typed. ` +
+      `You can still respond manually.</div>`;
+  }
+}
+
 function renderSuggestions() {
   const list = document.getElementById("suggestion-list");
   list.innerHTML = "";
@@ -138,6 +187,10 @@ function renderSuggestions() {
     const card = document.createElement("div");
     card.className = "suggestion-card";
     card.dataset.index = i;
+    card.dataset.approved = "0";
+    card.dataset.rejected = "0";
+    card.dataset.modAction = "ALLOW";
+    card.dataset.modSeverity = "LOW";
 
     const head = document.createElement("div");
     head.className = "s-head";
@@ -158,7 +211,12 @@ function renderSuggestions() {
     const ta = document.createElement("textarea");
     ta.className = "suggestion-text";
     ta.value = text;
-    ta.addEventListener("input", () => updateMeta(card, ta.value));
+    ta.addEventListener("input", () => {
+      chatState.suggestions[i] = ta.value;
+      updateMeta(card, ta.value);
+      card.dataset.approved = "0";
+      scheduleRecheck(card, i);
+    });
     card.appendChild(ta);
 
     const meta = document.createElement("div");
@@ -170,18 +228,21 @@ function renderSuggestions() {
     warnBox.className = "check-warnings";
     card.appendChild(warnBox);
 
+    buildModArea(card);
+
     const actions = document.createElement("div");
     actions.className = "s-actions";
 
     const btnEdit = document.createElement("button");
     btnEdit.textContent = "✏️ Edit";
     btnEdit.addEventListener("click", () => {
-      const editor = card.querySelector(".suggestion-text");
-      editor.focus();
+      card.querySelector(".suggestion-text").focus();
     });
 
     const btnCopy = mkBtn("📋 Copy", () => copySuggestion(i));
+    btnCopy.dataset.act = "copy";
     const btnRegen = mkBtn("🔄 Regenerate", () => regenerateSuggestion(i));
+    btnRegen.dataset.act = "regen";
 
     const improveBox = document.createElement("div");
     improveBox.className = "improve-row";
@@ -198,17 +259,182 @@ function renderSuggestions() {
     impCustom.placeholder = "Custom improve instruction…";
     impCustom.type = "text";
     const btnImprove = mkBtn("✨ Improve", () => improveSuggestion(i));
+    btnImprove.dataset.act = "improve";
     improveBox.append(impMode, impCustom, btnImprove);
 
     const btnType = mkBtn("⌨️ Type Into Chat", () => typeSuggestion(i));
+    btnType.dataset.act = "type";
     btnType.classList.add("primary");
 
     actions.append(btnEdit, improveBox, btnCopy, btnRegen, btnType);
     card.appendChild(actions);
 
     list.appendChild(card);
+
+    if (chatState.replyModerations[i]) {
+      applyModeration(card, chatState.replyModerations[i]);
+    }
     runQualityCheck(card, i, text);
   });
+}
+
+function buildModArea(card) {
+  const row = document.createElement("div");
+  row.className = "mod-row";
+  const status = document.createElement("span");
+  status.className = "mod-status mod-safe";
+  status.textContent = "✓ Safe";
+  const reason = document.createElement("div");
+  reason.className = "mod-reason";
+  const blockHint = document.createElement("div");
+  blockHint.className = "mod-block-hint hidden";
+  const approval = document.createElement("div");
+  approval.className = "mod-approval hidden";
+  const btnApprove = mkBtn("✔ Approve", () => approveSuggestion(parseInt(card.dataset.index, 10)));
+  btnApprove.classList.add("success");
+  const btnReject = mkBtn("✖ Reject", () => rejectSuggestion(parseInt(card.dataset.index, 10)));
+  btnReject.classList.add("danger");
+  const approvedNote = document.createElement("span");
+  approvedNote.className = "approved-note hidden";
+  approvedNote.textContent = "✓ Approved — review before sending";
+  approval.append(btnApprove, btnReject, approvedNote);
+  row.append(status, reason, blockHint, approval);
+  card.appendChild(row);
+}
+
+function applyModeration(card, mod) {
+  if (!card) return;
+  const m = mod || { category: "SAFE", severity: "LOW", action: "ALLOW", reason: "" };
+  card.dataset.modAction = m.action;
+  card.dataset.modSeverity = m.severity;
+  card.dataset.modJson = JSON.stringify(m);
+
+  const status = card.querySelector(".mod-status");
+  const reason = card.querySelector(".mod-reason");
+  const blockHint = card.querySelector(".mod-block-hint");
+  const approval = card.querySelector(".mod-approval");
+  const approvedNote = card.querySelector(".approved-note");
+
+  status.classList.remove("mod-safe", "mod-warn", "mod-review", "mod-block");
+  reason.textContent = "";
+  reason.title = "";
+  blockHint.classList.add("hidden");
+  blockHint.textContent = "";
+  approval.classList.add("hidden");
+
+  if (m.action === "BLOCK") {
+    status.classList.add("mod-block");
+    status.textContent = "🛑 Blocked";
+    blockHint.classList.remove("hidden");
+    blockHint.textContent = MODERATION_BLOCK_MESSAGE;
+    status.title = m.reason || "";
+  } else if (m.action === "HUMAN_REVIEW") {
+    status.classList.add("mod-review");
+    status.textContent = "⚠ Sensitive content";
+    reason.textContent = `${m.reason} Approval is required before copying or typing.`;
+    status.title = m.reason || "";
+    approval.classList.remove("hidden");
+  } else if (m.action === "WARN") {
+    status.classList.add("mod-warn");
+    status.textContent = "⚠ Review recommended";
+    reason.textContent = m.reason;
+    status.title = m.reason || "";
+    approval.classList.remove("hidden");
+  } else {
+    status.classList.add("mod-safe");
+    status.textContent = "✓ Safe";
+    status.title = m.reason || "";
+  }
+
+  if (approvedNote) {
+    approvedNote.classList.toggle("hidden", card.dataset.approved !== "1");
+  }
+  card.classList.toggle("approved", card.dataset.approved === "1");
+  updateCardGating(card);
+}
+
+function updateCardGating(card) {
+  const action = card.dataset.modAction || "ALLOW";
+  const approved = card.dataset.approved === "1";
+  const rejected = card.dataset.rejected === "1";
+  const copy = card.querySelector('[data-act="copy"]');
+  const type = card.querySelector('[data-act="type"]');
+  const regen = card.querySelector('[data-act="regen"]');
+  const improve = card.querySelector('[data-act="improve"]');
+
+  if (rejected) {
+    [copy, type, regen, improve].forEach((b) => b && (b.disabled = true));
+    return;
+  }
+  if (action === "ALLOW") {
+    copy.disabled = false;
+    type.disabled = false;
+  } else if (action === "BLOCK") {
+    copy.disabled = true;
+    type.disabled = true;
+  } else {
+    copy.disabled = !approved;
+    type.disabled = !approved;
+  }
+  regen.disabled = false;
+  improve.disabled = false;
+}
+
+function canActOnCard(card) {
+  if (!card || card.dataset.rejected === "1") {
+    toast("This suggestion was rejected.", "warning");
+    return false;
+  }
+  const action = card.dataset.modAction || "ALLOW";
+  if (action === "BLOCK") {
+    toast(MODERATION_BLOCK_MESSAGE, "error", 6000);
+    return false;
+  }
+  if (action !== "ALLOW" && card.dataset.approved !== "1") {
+    toast("Approve this suggestion before copying or typing it.", "warning");
+    return false;
+  }
+  return true;
+}
+
+function approveSuggestion(idx) {
+  const card = getCard(idx);
+  if (!card) return;
+  card.dataset.approved = "1";
+  let mod = null;
+  try {
+    mod = card.dataset.modJson ? JSON.parse(card.dataset.modJson) : null;
+  } catch (e) {
+    mod = null;
+  }
+  applyModeration(card, mod);
+  toast("Approved. You are responsible for reviewing the message before sending.", "ok");
+}
+
+function rejectSuggestion(idx) {
+  const card = getCard(idx);
+  if (!card) return;
+  if (!confirm("Reject this suggestion? It will be removed from the list.")) return;
+  card.dataset.rejected = "1";
+  card.classList.add("rejected");
+  chatState.suggestions[idx] = "";
+  const tag = document.createElement("span");
+  tag.className = "rejected-tag";
+  tag.textContent = " ✖ Rejected";
+  card.querySelector(".s-title").append(tag);
+  updateCardGating(card);
+}
+
+const recheckTimers = {};
+
+function scheduleRecheck(card, idx) {
+  if (recheckTimers[idx]) clearTimeout(recheckTimers[idx]);
+  recheckTimers[idx] = setTimeout(() => {
+    const editor = card.querySelector(".suggestion-text");
+    if (editor && chatState.suggestions[idx] === editor.value) {
+      runQualityCheck(card, idx, editor.value);
+    }
+  }, 450);
 }
 
 function mkBtn(label, onClick) {
@@ -227,7 +453,13 @@ function updateSuggestion(idx, value) {
 }
 
 async function copySuggestion(idx) {
+  const card = getCard(idx);
+  if (!canActOnCard(card)) return;
   const text = chatState.suggestions[idx];
+  if (!text.trim()) {
+    toast("Nothing to copy.", "warning");
+    return;
+  }
   try {
     await navigator.clipboard.writeText(text);
     toast("Copied to clipboard.", "ok");
@@ -263,7 +495,9 @@ async function regenerateSuggestion(idx) {
     const editor = card.querySelector(".suggestion-text");
     editor.value = data.reply;
     chatState.suggestions[idx] = data.reply;
+    card.dataset.approved = "0";
     updateMeta(card, data.reply);
+    if (data.moderation) applyModeration(card, data.moderation);
     runQualityCheck(card, idx, data.reply);
     status.textContent = "Regenerated. Review before use.";
   } catch (e) {
@@ -296,7 +530,9 @@ async function improveSuggestion(idx) {
     const editor = card.querySelector(".suggestion-text");
     editor.value = data.reply;
     chatState.suggestions[idx] = data.reply;
+    card.dataset.approved = "0";
     updateMeta(card, data.reply);
+    if (data.moderation) applyModeration(card, data.moderation);
     runQualityCheck(card, idx, data.reply);
     status.textContent = "Improved. Review before use.";
     toast("Reply improved.", "ok");
@@ -329,20 +565,27 @@ async function runQualityCheck(card, idx, text) {
       div.textContent = w;
       warnBox.appendChild(div);
     });
+    if (res.moderation) {
+      applyModeration(card, res.moderation);
+    }
   } catch (e) {
     badge.textContent = "Offline";
   }
 }
 
 function typeSuggestion(idx) {
+  const card = getCard(idx);
   const text = chatState.suggestions[idx];
   if (!text.trim()) {
     toast("Cannot type an empty reply.", "warning");
     return;
   }
+  if (!canActOnCard(card)) return;
   chatState.recentReplies.push(text);
   const c = window.startAutotypeWithText;
-  if (typeof c === "function") c(text);
+  if (typeof c === "function") {
+    c(text, { approved: card.dataset.approved === "1" });
+  }
 }
 
 function updateMeta(card, text) {
@@ -378,6 +621,11 @@ function clearAll() {
   document.getElementById("suggestions-note").textContent = "";
   chatState.suggestions = [];
   chatState.recentReplies = [];
+  chatState.replyModerations = [];
+  chatState.contextModeration = null;
+  chatState.blocked = false;
+  renderModerationBanner();
+  Object.keys(recheckTimers).forEach((k) => clearTimeout(recheckTimers[k]));
 }
 
 async function refreshStats() {

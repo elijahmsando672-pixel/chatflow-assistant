@@ -22,6 +22,10 @@ _SYSTEM_PROMPT = (
     "NEVER claim to be human, never pretend you sent something, NEVER add "
     "instructions to actually send, submit, click or press Enter. "
     "Do not invent facts or personal details about the operator. "
+    "Never draft replies that are sexually explicit, threatening, violent, "
+    "hateful, self-harming, non-consensual, or that sexualize minors. "
+    "If the context contains such content, draft a calm, professional, "
+    "boundary-setting reply instead and never repeat the unsafe language. "
     "Respond with the suggested reply text only."
 )
 
