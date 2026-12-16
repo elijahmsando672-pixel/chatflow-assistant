@@ -117,6 +117,7 @@ async function startAutotypeWithText(text, approval) {
 
   // Explicit human approval for flagged/warned content (0 for ALLOW/safe items).
   const approved = !!(approval && approval.approved);
+  const platform = (approval && approval.platform) || "general";
 
   // Immediate emergency stop while modal open (covers countdown + typing).
   atModal.eskeydownHandler = (e) => {
@@ -132,7 +133,13 @@ async function startAutotypeWithText(text, approval) {
 
   openAtModal();
   showAtTitle("Prepare to type");
-  showAtSubtitle("Click into the desired text field before typing starts.");
+  if (platform === "whatsapp") {
+    showAtSubtitle(
+      "Switch to WhatsApp Web and click into the message input field before typing starts."
+    );
+  } else {
+    showAtSubtitle("Click into the desired text field before typing starts.");
+  }
   showAtStatus("");
   atModal.cancelBtn.classList.remove("hidden");
 

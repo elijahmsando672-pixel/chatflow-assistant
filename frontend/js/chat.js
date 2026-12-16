@@ -7,6 +7,7 @@ const chatState = {
   tone: "Friendly",
   responseLength: "Medium",
   modifier: "none",
+  platform: "general", // "general" | "whatsapp"
   similarityWarningCount: 0,
   replyModerations: [],
   contextModeration: null,
@@ -66,6 +67,51 @@ function initChat() {
   toneSelect.addEventListener("change", () => (chatState.tone = toneSelect.value));
   lengthSelect.addEventListener("change", () => (chatState.responseLength = lengthSelect.value));
   modifierSelect.addEventListener("change", () => (chatState.modifier = modifierSelect.value));
+
+  // Platform selection (General Chat / WhatsApp Web)
+  const platformSelect = document.getElementById("platform-select");
+  const platformBadge = document.getElementById("platform-badge");
+
+  function applyPlatformUI() {
+    const ctx = document.getElementById("context-input");
+    if (chatState.platform === "whatsapp") {
+      platformBadge.classList.remove("hidden");
+      if (ctx) {
+        ctx.placeholder =
+          "Paste your WhatsApp Web conversation here, e.g.\n\nCustomer:\nHi, I have a question about my order.\n\nOperator:\nHello! I'd be happy to help. Could you share your order number?\n\nCustomer:\nIt's #87213.\n";
+      }
+    } else {
+      platformBadge.classList.add("hidden");
+      if (ctx) {
+        ctx.placeholder =
+          "Paste recent conversation here, e.g.\n\nCustomer:\nHow was your weekend?\n\nOperator:\nIt was pretty good. I mostly relaxed.\n\nCustomer:\nNice 😂 What did you do?";
+      }
+    }
+  }
+
+  // Load persisted platform preference.
+  try {
+    const saved = localStorage.getItem("chatflow_platform");
+    if (saved === "whatsapp" || saved === "general") {
+      chatState.platform = saved;
+      platformSelect.value = chatState.platform;
+    }
+  } catch (e) {
+    /* ignore localStorage errors */
+  }
+
+  applyPlatformUI();
+
+  platformSelect.addEventListener("change", () => {
+    chatState.platform = platformSelect.value;
+    try {
+      localStorage.setItem("chatflow_platform", chatState.platform);
+    } catch (e) {
+      /* ignore */
+    }
+    applyPlatformUI();
+  });
+
   saveBtn.addEventListener("click", saveConversation);
   clearBtn.addEventListener("click", clearAll);
 
@@ -121,11 +167,18 @@ async function generateReplies() {
   btn.disabled = true;
   status.innerHTML = '<span class="spinner"></span> Generating…';
 
+  // WhatsApp-specific hint: shorter, conversational, emoji-friendly replies.
+  let generationContext = context;
+  if (chatState.platform === "whatsapp") {
+    generationContext +=
+      "\n\n---\nPlatform hint: This reply is for WhatsApp Web. Keep it short, conversational, and friendly. Emojis are appropriate. Avoid long paragraphs and formal structure.";
+  }
+
   try {
     const data = await api("/api/chat/generate", {
       method: "POST",
       body: {
-        context,
+        context: generationContext,
         tone: chatState.tone,
         response_length: chatState.responseLength,
         modifier: chatState.modifier,
@@ -582,9 +635,10 @@ function typeSuggestion(idx) {
   }
   if (!canActOnCard(card)) return;
   chatState.recentReplies.push(text);
+
   const c = window.startAutotypeWithText;
   if (typeof c === "function") {
-    c(text, { approved: card.dataset.approved === "1" });
+    c(text, { approved: card.dataset.approved === "1", platform: chatState.platform });
   }
 }
 

@@ -32,6 +32,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import httpx  # noqa: E402
 from fastapi import FastAPI, HTTPException, Header, Request  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from pydantic import BaseModel, Field  # noqa: E402
 
 from backend.services.autotype_service import shared_coordinator  # noqa: E402
@@ -41,6 +42,11 @@ AGENT_PORT = int(os.getenv("AGENT_PORT", "8799"))
 CLOUD_API_URL = (os.getenv("CHATFLOW_API_URL", "") or "").rstrip("/")
 CLOUD_API_KEY = os.getenv("CHATFLOW_API_KEY", "")
 AGENT_API_KEY = os.getenv("AGENT_API_KEY", "")
+AGENT_CORS_ORIGINS = [
+    o.strip()
+    for o in os.getenv("AGENT_CORS_ORIGINS", "*").split(",")
+    if o.strip()
+]
 
 BLOCKED_MESSAGE = "MessageMate detected potentially unsafe content. Review the conversation manually before responding."
 REVIEW_REQUIRED_MESSAGE = (
@@ -49,6 +55,16 @@ REVIEW_REQUIRED_MESSAGE = (
 )
 
 app = FastAPI(title="MessageMate Local Agent", version="0.1.0")
+
+# The cloud-hosted dashboard calls this local loopback agent from the browser.
+# CORS must allow that origin; default is permissive for local-only use.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=AGENT_CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 class TypeRequest(BaseModel):

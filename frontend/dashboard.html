@@ -83,6 +83,11 @@
                 <option selected>Medium</option>
                 <option>Long</option>
               </select>
+              <label for="platform-select">Platform:</label>
+              <select id="platform-select">
+                <option value="general">General Chat</option>
+                <option value="whatsapp">WhatsApp Web</option>
+              </select>
               <label for="modifier-select">Style:</label>
               <select id="modifier-select">
                 <option value="none">No special style</option>
@@ -92,6 +97,7 @@
                 <option value="more_confident">More confident</option>
                 <option value="more_empathetic">More empathetic</option>
               </select>
+              <span id="platform-badge" class="platform-badge hidden">WhatsApp Web mode</span>
               <button id="btn-generate" class="primary">Generate Replies</button>
               <span id="generate-status" class="muted"></span>
             </div>

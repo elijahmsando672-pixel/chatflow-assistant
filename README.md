@@ -21,6 +21,7 @@ text field.
 - [Running the application](#running-the-application)
 - [Environment variables](#environment-variables)
 - [How AI generation works](#how-ai-generation-works)
+- [WhatsApp Web workflow](#whatsapp-web-workflow)
 - [Content moderation](#content-moderation)
 - [Training the AI (Knowledge Base)](#training-the-ai-knowledge-base)
 - [How human review works](#how-human-review-works)
@@ -178,6 +179,57 @@ heuristic writing-quality aid, clearly not scientifically validated).
 
 Generation and improvement are **read-only**: the API never queues, submits, or
 sends anything.
+
+## WhatsApp Web workflow
+
+Chatflow Assistant supports a **General Chat** mode and a **WhatsApp Web** mode.
+The platform selector is on the Dashboard next to tone/length controls. Your
+choice is saved locally in the browser (localStorage) and restored on refresh.
+
+### Setup (WhatsApp Web)
+
+1. Open [https://web.whatsapp.com](https://web.whatsapp.com) in your browser and sign in.
+2. Open the conversation you want to reply to.
+3. In Chatflow Assistant, set **Platform** to **WhatsApp Web**.
+
+No WhatsApp account data, tokens, cookies, or credentials are ever requested or
+stored by Chatflow Assistant. The app does not connect to WhatsApp.
+
+### Conversation input
+
+- Copy/paste the recent conversation from WhatsApp Web into the **Conversation
+  Context** box (label speakers, e.g. `Customer:` / `Operator:`).
+- When WhatsApp Web mode is selected, the context placeholder and a
+  "WhatsApp Web mode" badge indicate the active mode. The placeholder only
+  updates when the context box is empty (it never overwrites your text).
+
+### AI reply generation
+
+- Click **Generate Replies** to draft suggestions. In WhatsApp Web mode a small
+  platform hint is added to the generation request so replies stay short,
+  conversational, friendly, and emoji-appropriate (without long/formal blocks).
+- General Chat mode behaves exactly as before.
+- You can edit, regenerate, improve, or copy any suggestion. All moderation and
+  quality checks still apply.
+
+### Autotype into WhatsApp Web (human-approved)
+
+1. Review/edit a suggestion and (if flagged) explicitly **Approve** it.
+2. Click **⌨️ Type Into Chat**.
+3. A visible countdown runs. During the countdown, switch to the WhatsApp Web
+   tab and **click into the WhatsApp message input field** (the app shows this
+   reminder in WhatsApp mode).
+4. After the countdown, the approved text is typed into the currently focused
+   field. The app **never presses Enter, never clicks Send, and never submits**.
+5. Review the typed message in WhatsApp yourself and **manually press Send** only
+   when you approve it.
+
+### Emergency stop
+
+- Press **ESC** at any time to stop typing (works globally on Windows via the
+  backend key-state check, even when the browser is not focused) or click
+  **Cancel** during the countdown. If stopped mid-way, the text may be partial —
+  review the field before deciding what to do.
 
 ## Content moderation
 
